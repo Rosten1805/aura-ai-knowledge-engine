@@ -8,11 +8,59 @@ locals {
   }
 }
 
+# Clave compartida: cifra los Secrets de Kubernetes (EKS) y el bucket de
+# documentos. Una sola clave para ambos usos, no una por recurso: en un
+# proyecto de laboratorio de una sola cuenta no aporta aislamiento extra
+# tener varias, y cada clave KMS adicional tiene un coste fijo mensual.
+resource "aws_kms_key" "shared" {
+  description             = "AURA - cifrado de Secrets de EKS y del bucket de documentos"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+  tags                    = local.tags
+
+  # Política explícita (Checkov CKV2_AWS_64): además del control total de
+  # la cuenta vía IAM, se concede a CloudWatch Logs el uso de la clave —
+  # sin esto, cifrar los log groups con esta clave (CKV_AWS_158) fallaría,
+  # ya que esa integración siempre comprueba la política de recursos de la
+  # clave, no solo los permisos IAM del rol que la usa.
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountRootFullAccess"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "AllowCloudWatchLogs"
+        Effect    = "Allow"
+        Principal = { Service = "logs.${var.aws_region}.amazonaws.com" }
+        Action = [
+          "kms:Encrypt*",
+          "kms:Decrypt*",
+          "kms:ReEncrypt*",
+          "kms:GenerateDataKey*",
+          "kms:Describe*",
+        ]
+        Resource = "*"
+      },
+    ]
+  })
+}
+
+resource "aws_kms_alias" "shared" {
+  name          = "alias/${local.cluster_name}-shared"
+  target_key_id = aws_kms_key.shared.key_id
+}
+
 module "network" {
   source           = "../../modules/network"
   name             = local.cluster_name
   azs              = var.azs
   eks_cluster_name = local.cluster_name
+  kms_key_arn      = aws_kms_key.shared.arn
   tags             = local.tags
 }
 
@@ -25,6 +73,7 @@ module "s3_documents" {
   source               = "../../modules/s3_documents"
   bucket_name          = "aura-documents-${data.aws_caller_identity.current.account_id}"
   cors_allowed_origins = var.cors_allowed_origins
+  kms_key_arn          = aws_kms_key.shared.arn
   tags                 = local.tags
 }
 
@@ -36,6 +85,7 @@ module "eks" {
   node_instance_types = var.node_instance_types
   node_desired_size   = var.node_desired_size
   node_min_size       = var.node_desired_size
+  kms_key_arn         = aws_kms_key.shared.arn
   tags                = local.tags
 }
 
@@ -46,6 +96,7 @@ module "pod_identity_staging" {
   cluster_name         = local.cluster_name
   namespace            = "aura-staging"
   documents_bucket_arn = module.s3_documents.bucket_arn
+  kms_key_arn          = aws_kms_key.shared.arn
   tags                 = local.tags
   depends_on           = [module.eks]
 }
@@ -55,6 +106,7 @@ module "pod_identity_prod" {
   cluster_name         = local.cluster_name
   namespace            = "aura-prod"
   documents_bucket_arn = module.s3_documents.bucket_arn
+  kms_key_arn          = aws_kms_key.shared.arn
   tags                 = local.tags
   depends_on           = [module.eks]
 }
@@ -64,6 +116,7 @@ module "bedrock" {
   name                  = local.cluster_name
   documents_bucket_arn  = module.s3_documents.bucket_arn
   documents_bucket_name = module.s3_documents.bucket_name
+  kms_key_arn           = aws_kms_key.shared.arn
   tags                  = local.tags
 }
 

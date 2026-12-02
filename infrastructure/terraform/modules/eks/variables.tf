@@ -11,6 +11,11 @@ variable "private_subnet_ids" {
   type = list(string)
 }
 
+variable "kms_key_arn" {
+  description = "Clave KMS para cifrar los Secrets de Kubernetes (Checkov CKV_AWS_58)."
+  type        = string
+}
+
 variable "public_subnet_ids" {
   type = list(string)
 }

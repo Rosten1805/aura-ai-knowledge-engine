@@ -10,6 +10,11 @@ variable "documents_bucket_name" {
   type = string
 }
 
+variable "kms_key_arn" {
+  description = "Clave KMS con la que se cifra el bucket de documentos."
+  type        = string
+}
+
 variable "embedding_model_arn" {
   description = "Modelo de embeddings (Titan Embeddings). El acceso al modelo debe habilitarse manualmente en la consola de Bedrock antes de desplegar (ARCHITECTURE.md §2.6)."
   type        = string

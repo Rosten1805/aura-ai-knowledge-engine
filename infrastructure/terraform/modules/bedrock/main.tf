@@ -30,12 +30,21 @@ resource "aws_iam_role_policy" "knowledge_base_s3" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid      = "ReadDocuments"
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:ListBucket"]
-      Resource = [var.documents_bucket_arn, "${var.documents_bucket_arn}/*"]
-    }]
+    Statement = [
+      {
+        Sid      = "ReadDocuments"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:ListBucket"]
+        Resource = [var.documents_bucket_arn, "${var.documents_bucket_arn}/*"]
+      },
+      {
+        # El bucket de documentos cifra con KMS; sin esto la ingesta fallaría.
+        Sid      = "DocumentsBucketKms"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = var.kms_key_arn
+      },
+    ]
   })
 }
 

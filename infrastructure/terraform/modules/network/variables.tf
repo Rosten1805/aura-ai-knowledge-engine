@@ -28,6 +28,11 @@ variable "private_subnet_cidrs" {
   default = ["10.0.11.0/24", "10.0.12.0/24"]
 }
 
+variable "kms_key_arn" {
+  description = "Clave KMS para cifrar el log group de VPC Flow Logs."
+  type        = string
+}
+
 variable "eks_cluster_name" {
   description = "Nombre del clúster EKS, para las etiquetas kubernetes.io/cluster/* que necesita el AWS Load Balancer Controller."
   type        = string

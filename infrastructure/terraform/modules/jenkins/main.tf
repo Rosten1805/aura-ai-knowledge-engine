@@ -68,13 +68,16 @@ resource "aws_iam_instance_profile" "jenkins" {
 
 resource "aws_security_group" "jenkins" {
   name        = "${var.name}-sg"
-  description = "Jenkins: sin ingreso; solo egreso (SSM, ECR, GitHub)"
+  description = "Jenkins: sin ingreso; solo egreso HTTPS (SSM, ECR, GitHub, registries)"
   vpc_id      = var.vpc_id
 
+  # Solo 443: cubre SSM, ECR, GitHub, PyPI/npm y las APIs de AWS. Sin
+  # egress -1/0.0.0.0:0 (Checkov CKV_AWS_382).
   egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "HTTPS saliente"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -87,6 +90,7 @@ resource "aws_instance" "jenkins" {
   subnet_id              = var.subnet_id
   vpc_security_group_ids = [aws_security_group.jenkins.id]
   iam_instance_profile   = aws_iam_instance_profile.jenkins.name
+  ebs_optimized          = true
 
   # Sin key_name: no hay par de claves SSH. El único acceso es SSM Session Manager.
   metadata_options {

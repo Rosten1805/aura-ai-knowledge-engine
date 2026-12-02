@@ -21,20 +21,60 @@ resource "aws_iam_role_policy_attachment" "cluster_policy" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
 }
 
+# AmazonEKSClusterPolicy no incluye permisos de KMS; sin esto, el cifrado
+# de Secrets con encryption_config fallaría al crear el clúster.
+resource "aws_iam_role_policy" "cluster_kms" {
+  name = "kms-secrets-encryption"
+  role = aws_iam_role.cluster.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["kms:DescribeKey", "kms:CreateGrant", "kms:Encrypt", "kms:Decrypt"]
+      Resource = var.kms_key_arn
+    }]
+  })
+}
+
 resource "aws_eks_cluster" "this" {
   name     = var.cluster_name
   role_arn = aws_iam_role.cluster.arn
   version  = var.kubernetes_version
 
   vpc_config {
-    subnet_ids              = concat(var.private_subnet_ids, var.public_subnet_ids)
+    subnet_ids = concat(var.private_subnet_ids, var.public_subnet_ids)
+    # Endpoint público necesario para que Jenkins/kubectl puedan desplegar
+    # sin una VPN o bastión (decisión aceptada y documentada, ver
+    # ARCHITECTURE.md §3.8 — CKV_AWS_39/CKV_AWS_38 se excluyen a propósito).
     endpoint_public_access  = true
     endpoint_private_access = true
   }
 
+  # Cifra los Secrets de Kubernetes en reposo con KMS, además del cifrado
+  # de disco de etcd que ya aplica EKS por defecto (Checkov CKV_AWS_58).
+  encryption_config {
+    resources = ["secrets"]
+    provider {
+      key_arn = var.kms_key_arn
+    }
+  }
+
+  enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+
   tags = var.tags
 
-  depends_on = [aws_iam_role_policy_attachment.cluster_policy]
+  # El log group se crea antes para fijar su retención: si no existe, EKS
+  # lo crearía él solo con retención infinita al activar el logging.
+  depends_on = [aws_iam_role_policy_attachment.cluster_policy, aws_cloudwatch_log_group.cluster]
+}
+
+#checkov:skip=CKV_AWS_338:14 días basta para depurar en un proyecto de laboratorio; 1 año de retención en CloudWatch tiene un coste de almacenamiento recurrente desproporcionado aquí
+resource "aws_cloudwatch_log_group" "cluster" {
+  name              = "/aws/eks/${var.cluster_name}/cluster"
+  retention_in_days = 14
+  kms_key_id        = var.kms_key_arn
+  tags              = var.tags
 }
 
 resource "aws_iam_role" "node" {

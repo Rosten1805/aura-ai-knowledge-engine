@@ -38,6 +38,14 @@ resource "aws_iam_role_policy" "backend" {
           ]
         },
         {
+          # El bucket de documentos cifra por defecto con KMS (no SSE-S3):
+          # sin esto, cualquier GetObject/PutObject del backend fallaría.
+          Sid      = "DocumentsBucketKms"
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
+          Resource = var.kms_key_arn
+        },
+        {
           Sid    = "BedrockRAG"
           Effect = "Allow"
           Action = [

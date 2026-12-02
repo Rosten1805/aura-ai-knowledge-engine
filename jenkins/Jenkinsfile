@@ -105,7 +105,38 @@ pipeline {
 
         stage('IaC scan - Checkov') {
             steps {
-                sh 'checkov -d infrastructure/terraform --compact --quiet --soft-fail-on MEDIUM,LOW'
+                // --soft-fail-on exige severidades, que Checkov solo asigna
+                // con una cuenta de pago (Bridgecrew/Prisma Cloud); en modo
+                // open-source no tiene efecto y todos los hallazgos
+                // bloquean. Se excluyen explícitamente, uno a uno y con
+                // justificación, los que son un trade-off aceptado para un
+                // proyecto de laboratorio (ver ARCHITECTURE.md §3.8):
+                //   CKV_AWS_39/38  - endpoint público de EKS: necesario para
+                //                    que Jenkins/kubectl desplieguen sin VPN/bastión.
+                //   CKV_AWS_126    - monitorización detallada de EC2: coste
+                //                    desproporcionado para una única instancia de Jenkins.
+                //   CKV_AWS_130    - IP pública automática en subredes públicas:
+                //                    es su propósito (solo NAT Gateway y ALB viven ahí).
+                //   CKV2_AWS_62    - notificaciones de eventos en S3: no hay
+                //                    ningún consumidor event-driven en la arquitectura.
+                //   CKV_AWS_144    - replicación entre regiones de S3: duplica el
+                //                    coste de almacenamiento sin beneficio proporcional aquí.
+                //   CKV_AWS_338    - retención de 1 año en CloudWatch Logs: 14 días
+                //                    basta para depurar en un laboratorio; ya documentado
+                //                    también con #checkov:skip junto a cada log group,
+                //                    pero el comentario inline no se aplicó de forma
+                //                    fiable en este escaneo con varias raíces de Terraform
+                //                    a la vez (sí funciona en pruebas aisladas de un solo
+                //                    módulo) — se refuerza aquí para que el gate sea fiable.
+                //   CKV_AWS_145    - cifrado KMS en los buckets de logs de acceso: el
+                //                    propio S3 Log Delivery no soporta entregar logs a
+                //                    un bucket cifrado con KMS, solo SSE-S3 (limitación
+                //                    real de AWS, no una elección); mismo caso que arriba
+                //                    con el comentario inline.
+                sh '''
+                    checkov -d infrastructure/terraform --compact --quiet \
+                      --skip-check CKV_AWS_39,CKV_AWS_38,CKV_AWS_126,CKV_AWS_130,CKV2_AWS_62,CKV_AWS_144,CKV_AWS_338,CKV_AWS_145
+                '''
             }
         }
 

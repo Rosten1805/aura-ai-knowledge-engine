@@ -63,4 +63,66 @@ resource "aws_s3_bucket_lifecycle_configuration" "tfstate" {
       noncurrent_days = 90
     }
   }
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+# Bucket dedicado para los logs de acceso del propio bucket de tfstate.
+# Checkov solo aplicaba uno de varios comentarios #checkov:skip apilados,
+# así que los checks que asocia al aws_s3_bucket (aunque la configuración
+# real viva en otro recurso) van combinados en una única línea.
+#checkov:skip=CKV_AWS_18,CKV_AWS_145:CKV_AWS_18: es el propio bucket de logs, no necesita loguear sobre sí mismo. CKV_AWS_145: S3 Log Delivery no soporta entregar logs a un bucket con KMS, solo SSE-S3.
+resource "aws_s3_bucket" "access_logs" {
+  bucket = "aura-tfstate-${var.account_id}-${var.aws_region}-access-logs"
+}
+
+resource "aws_s3_bucket_versioning" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "access_logs" {
+  bucket                  = aws_s3_bucket.access_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  rule {
+    id     = "expire-old-logs"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 90
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+resource "aws_s3_bucket_logging" "tfstate" {
+  bucket        = aws_s3_bucket.tfstate.id
+  target_bucket = aws_s3_bucket.access_logs.id
+  target_prefix = "tfstate-bucket/"
 }
