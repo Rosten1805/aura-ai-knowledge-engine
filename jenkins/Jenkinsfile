@@ -71,11 +71,15 @@ pipeline {
         stage('SCA - pip-audit') {
             steps {
                 dir('backend') {
-                    // --python señala explícitamente el intérprete a auditar:
-                    // sin esto, pip-audit audita el entorno donde ÉL MISMO
-                    // está instalado (el venv de herramientas del pipeline),
-                    // no las dependencias reales del backend.
-                    sh 'pip-audit --python .venv/bin/python3'
+                    // pip-audit audita el entorno del intérprete donde ÉL
+                    // MISMO está instalado. Por eso vive en las dependencias
+                    // de desarrollo del backend (pyproject.toml) y se corre
+                    // dentro de su venv, no como herramienta externa del
+                    // pipeline apuntando a otro entorno.
+                    sh '''
+                        . .venv/bin/activate
+                        pip-audit
+                    '''
                 }
             }
         }
