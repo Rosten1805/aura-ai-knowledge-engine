@@ -22,7 +22,10 @@ build/
 *.tfstate
 *.tfstate.*
 *.tfvars
-.terraform.lock.hcl
+!**/*.tfvars.example
+backend.hcl
+!**/backend.hcl.example
+# .terraform.lock.hcl SÍ se commitea (fija las versiones de provider)
 
 # Env / secrets
 .env

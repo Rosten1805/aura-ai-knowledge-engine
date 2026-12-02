@@ -1,0 +1,4 @@
+# Copia a backend.hcl (NO lo commitees, está en .gitignore) y ajusta:
+#   terraform init -backend-config=backend.hcl
+bucket = "aura-tfstate-<account-id>-eu-west-1"
+region = "eu-west-1"

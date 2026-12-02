@@ -1,0 +1,22 @@
+variable "name" {
+  type = string
+}
+
+variable "documents_bucket_arn" {
+  type = string
+}
+
+variable "documents_bucket_name" {
+  type = string
+}
+
+variable "embedding_model_arn" {
+  description = "Modelo de embeddings (Titan Embeddings). El acceso al modelo debe habilitarse manualmente en la consola de Bedrock antes de desplegar (ARCHITECTURE.md §2.6)."
+  type        = string
+  default     = "arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0"
+}
+
+variable "tags" {
+  type    = map(string)
+  default = {}
+}

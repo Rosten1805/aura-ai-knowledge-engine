@@ -1,0 +1,9 @@
+# Copia a terraform.tfvars y ajusta. No contiene secretos, pero conviene
+# no commitear valores reales de dominios/cuentas hasta tenerlos confirmados.
+
+aws_region            = "eu-west-1"
+azs                    = ["eu-west-1a", "eu-west-1b"]
+cors_allowed_origins   = ["https://staging.aura.internal", "https://aura.example.com"]
+jenkins_instance_type  = "t3.medium"
+node_instance_types    = ["t3.medium"]
+node_desired_size      = 2

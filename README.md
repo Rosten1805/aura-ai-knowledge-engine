@@ -4,7 +4,7 @@ Proyecto final de Bootcamp y pieza de portfolio profesional orientada a los perf
 
 AURA es una plataforma de inteligencia documental: convierte archivos (PDF, DOCX, TXT, Markdown) en conocimiento consultable mediante **Amazon Bedrock** y una arquitectura **RAG** (Retrieval-Augmented Generation), desplegada sobre infraestructura real en AWS con automatización DevSecOps completa.
 
-> **Estado actual: Fases 1–5 completadas.** Smart Chat (backend + frontend) funciona de extremo a extremo contra S3 simulado, en local (Docker Compose) y en un clúster Kubernetes real (`kind`). Pendiente: desplegar contra AWS real (Fase 6, requiere aprobación explícita antes de cualquier coste). El diseño detallado de la arquitectura, los diagramas, el presupuesto y las decisiones técnicas están en [ARCHITECTURE.md](ARCHITECTURE.md).
+> **Estado actual: Fases 1–6 completadas.** Smart Chat (backend + frontend) funciona de extremo a extremo contra S3 simulado, en local (Docker Compose) y en un clúster Kubernetes real (`kind`). La infraestructura AWS está escrita en Terraform y validada contra el proveedor real, pero **no desplegada** — el primer `apply` real sigue pendiente de aprobación explícita (ninguna acción que genere coste se ejecuta sin confirmarlo antes). El diseño detallado de la arquitectura, los diagramas, el presupuesto y las decisiones técnicas están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -63,7 +63,7 @@ También hay manifests de Kubernetes (Kustomize) en `kubernetes/`, verificados e
 aura-ai-knowledge-engine/
 ├── backend/            # FastAPI, lógica de negocio, tests
 ├── frontend/           # React + TypeScript
-├── infrastructure/     # Terraform (bootstrap, environments/staging+prod, modules)
+├── infrastructure/     # Terraform (bootstrap, environments/shared, modules) — ver ARCHITECTURE.md §3.8
 ├── kubernetes/         # Kustomize: base/ + overlays/{local,staging,prod}
 ├── jenkins/            # Jenkinsfile y pipeline DevSecOps
 ├── monitoring/         # Prometheus y Grafana
@@ -76,4 +76,4 @@ aura-ai-knowledge-engine/
 
 ## Próximos pasos
 
-Siguiente: **Fase 6**, infraestructura AWS real con Terraform. No se ejecutará ningún `terraform apply` ni se creará ningún recurso que genere coste sin aprobación explícita previa.
+Siguiente: **Fase 7**, pipeline Jenkins DevSecOps. El primer `terraform apply` real (Fase 6) sigue pendiente de aprobación explícita y no se ejecutará sin ella.

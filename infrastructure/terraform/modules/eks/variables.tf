@@ -1,0 +1,47 @@
+variable "cluster_name" {
+  type = string
+}
+
+variable "kubernetes_version" {
+  type    = string
+  default = "1.31"
+}
+
+variable "private_subnet_ids" {
+  type = list(string)
+}
+
+variable "public_subnet_ids" {
+  type = list(string)
+}
+
+variable "node_instance_types" {
+  type    = list(string)
+  default = ["t3.medium"]
+}
+
+variable "node_desired_size" {
+  type    = number
+  default = 2
+}
+
+variable "node_min_size" {
+  type    = number
+  default = 2
+}
+
+variable "node_max_size" {
+  type    = number
+  default = 3
+}
+
+variable "node_capacity_type" {
+  description = "ON_DEMAND o SPOT para el node group único del clúster compartido (aura-staging y aura-prod corren sobre los mismos nodos, ver ARCHITECTURE.md §3.6). Usar Spot por namespace exigiría un segundo node group con taints/tolerations: queda fuera de esta fase, anotado como mejora futura."
+  type        = string
+  default     = "ON_DEMAND"
+}
+
+variable "tags" {
+  type    = map(string)
+  default = {}
+}

@@ -268,6 +268,18 @@ Verificado en dos entornos: `docker-compose` (dev individual) y un clúster `kin
 - **Seguridad de los contenedores**: ambos Deployments corren como no-root, con `readOnlyRootFilesystem: true`, capacidades Linux eliminadas (`drop: ["ALL"]`) y `emptyDir` para los directorios que sí necesitan escritura (`/tmp`, y en Nginx también `/var/cache/nginx`, `/var/run`, `/etc/nginx/conf.d`).
 - **No probado, por quedar fuera del alcance de esta fase**: Ingress real con AWS Load Balancer Controller (solo existe en EKS) y el ingreso real de Bedrock/Knowledge Base (no hay mock disponible para `bedrock-agent` en moto) — ambos se verificarán en la Fase 6, contra AWS real y con aprobación previa.
 
+### 3.8 Infraestructura AWS con Terraform — decisiones y verificación (Fase 6)
+
+Código completo (`infrastructure/terraform/`), validado con `terraform init` + `terraform validate` contra el proveedor AWS real (v5.100.0) **sin crear ningún recurso ni usar credenciales de AWS** — consistente con la restricción del proyecto de no ejecutar `apply` sin aprobación explícita. `terraform plan` no se ha podido ejecutar (necesita una cuenta AWS real); `validate` sí confirma que el esquema de cada recurso es correcto contra el proveedor instalado.
+
+- **Un único entorno Terraform (`shared`), no `staging` + `prod`.** La propuesta inicial de este documento (§7, versión anterior) tenía dos carpetas Terraform separadas, lo cual habría creado **dos VPCs y dos clústeres EKS** — exactamente lo contrario de la decisión de §3.6 de compartir un único clúster. Se corrige: Terraform aprovisiona una sola vez la infraestructura AWS compartida (VPC, EKS, ECR, S3, Bedrock, Jenkins); la separación `staging`/`prod` sigue siendo solo de Kubernetes (namespaces, ya hecho en la Fase 5), con un rol de IAM (Pod Identity) distinto por namespace para no perder aislamiento de permisos aunque compartan clúster.
+- **S3 Vectors vs. OpenSearch Serverless — resuelto.** La duda que quedó abierta en §2.1 ("verificar disponibilidad real antes de escribir Terraform") se resuelve aquí: el módulo `bedrock` usa **OpenSearch Serverless** como *vector store* de la Knowledge Base, la opción validada y con esquema de Terraform confirmado (`aws_opensearchserverless_collection` + `aws_bedrockagent_knowledge_base` con `storage_configuration.type = "OPENSEARCH_SERVERLESS"`, ambos pasan `terraform validate`). S3 Vectors no se ha probado como backend de Terraform por ser un servicio demasiado reciente para tener confianza en reproducir su esquema de memoria sin una cuenta real contra la que verificarlo; queda como posible migración futura, no como bloqueante.
+- **Política de IAM del AWS Load Balancer Controller: descargada, no transcrita.** Es una política larga que cambia con cada versión del controller. En vez de copiarla a mano (riesgo de transcribirla mal o de que quede obsoleta), el módulo `alb_controller` la descarga en el momento del `apply` desde el release oficial de `kubernetes-sigs/aws-load-balancer-controller` fijado a una versión concreta (`data "http"`), para que el resultado sea íntegro y reproducible.
+- **Un rol de IAM (Pod Identity) por namespace**, no uno compartido: `module.pod_identity_staging` y `module.pod_identity_prod` crean roles separados aunque ambos namespaces vivan en el mismo clúster, para que un fallo o una fuga en staging no dé acceso automático a los recursos de producción.
+- **Acceso de Jenkins al clúster vía EKS Access Entry** con la política `AmazonEKSEditPolicy` (puede desplegar, no administrar el clúster), en vez de acceso de administrador total — mínimos privilegios también para el propio pipeline.
+- **Bucket de documentos compartido entre namespaces** (un único `aura-documents-<account-id>`, no uno por entorno): es un proyecto de laboratorio de una sola cuenta, y duplicar el bucket no aporta aislamiento real adicional sobre el que ya dan los roles de IAM separados; si se quisiera aislamiento de datos más estricto en el futuro, se dividiría por prefijo o por bucket separado.
+- **`aws_s3_bucket_lifecycle_configuration` exige `filter {}`** incluso para aplicar la regla a todo el bucket — lo señaló el propio `terraform validate` como advertencia (versión del provider que lo hace obligatorio pronto); corregido en el bucket de tfstate del bootstrap.
+
 ---
 
 ## 4. Stack tecnológico (confirmado)
@@ -277,7 +289,7 @@ Verificado en dos entornos: `docker-compose` (dev individual) y un clúster `kin
 | Frontend | React + TypeScript, servido vía Nginx en contenedor | 2 réplicas, multi-AZ, mismo patrón que el backend |
 | Backend | Python 3.12, FastAPI, Pydantic v2, Boto3 | LangChain solo en Document Compare / Deep Research |
 | IA | Amazon Bedrock (modelo Nova + Titan Embeddings), Bedrock Knowledge Bases, S3 Vectors | OpenSearch Serverless como plan B si S3 Vectors no está disponible en `eu-west-1` |
-| Infra | Terraform ≥ 1.10, backend S3 con `use_lockfile = true` | Bootstrap aislado, sin backend remoto |
+| Infra | Terraform ≥ 1.10, backend S3 con `use_lockfile = true` | Bootstrap aislado, sin backend remoto; un único entorno `shared` (ver §3.8), módulos validados contra el provider real |
 | Orquestación | Amazon EKS (Managed Node Groups, multi-AZ), AWS Load Balancer Controller, manifests con Kustomize (`base` + `overlays/{local,staging,prod}`) | 2 réplicas mínimo por servicio; namespaces `aura-staging` y `aura-prod` en el mismo clúster (ver §3.6); overlay `local` verificado en `kind` (§3.7) |
 | CI/CD | Jenkins en EC2 (Instance Profile, sin acceso SSH) | Pipeline as Code (`Jenkinsfile`); administración vía AWS Systems Manager |
 | Seguridad del pipeline | Semgrep, pip-audit, Gitleaks, Checkov, Trivy, OWASP ZAP | Gates bloqueantes; **pip-audit** confirmado como herramienta de SCA (no Dependabot, para que el gate bloquee dentro del propio pipeline de Jenkins) |
@@ -382,11 +394,13 @@ aura-ai-knowledge-engine/
 ├── frontend/              # React + TypeScript
 ├── infrastructure/
 │   └── terraform/
-│       ├── bootstrap/
+│       ├── bootstrap/         # crea el bucket de tfstate; backend local, sin DynamoDB
 │       ├── environments/
-│       │   ├── staging/  # .tfvars - 1 réplica, recursos reducidos
-│       │   └── prod/     # .tfvars - 2 AZ, 2 NAT, 2 réplicas
-│       └── modules/
+│       │   └── shared/        # LA infraestructura AWS (1 VPC, 1 EKS...): staging y prod
+│       │                      # son namespaces de Kubernetes, no entornos Terraform separados
+│       │                      # (ver §3.6 — dos Terraform envs habrían creado dos VPCs/clústeres)
+│       └── modules/           # network, eks, ecr, s3_documents, bedrock, pod_identity,
+│                              # jenkins, alb_controller
 ├── kubernetes/            # Kustomize: base/ + overlays/{local,staging,prod}
 │   ├── base/              # Deployments, Services, ServiceAccounts (genéricos)
 │   └── overlays/
@@ -421,7 +435,7 @@ El entorno **dev** vive en `docker-compose.yml` (local, sin AWS); **staging** y 
 | 3 | Motor RAG: Bedrock, ingestión, embeddings, recuperación, generación, fuentes | Hecho (código); pendiente de probar contra una Knowledge Base real en AWS |
 | 4 | Frontend básico | Hecho — subida, listado/borrado y chat verificados en navegador contra S3 real (moto) |
 | 5 | Dockerización + Kubernetes local | Hecho — imágenes Docker, `docker-compose` y overlay `local` desplegados y probados en un clúster `kind` real (ver §3.7) |
-| 6 | Infraestructura AWS (Terraform) | Pendiente — **requiere aprobación explícita antes de cualquier `apply`** |
+| 6 | Infraestructura AWS (Terraform) | Código completo y validado (`terraform validate` contra el provider real, sin `apply`) — ver §3.8. **El `apply` real sigue pendiente de aprobación explícita** |
 | 7 | Jenkins DevSecOps | Pendiente |
 | 8 | Observabilidad | Pendiente |
 | 9 | Document Compare, Deep Research, AI Evaluation | Pendiente |

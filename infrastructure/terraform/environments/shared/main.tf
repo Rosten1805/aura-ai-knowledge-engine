@@ -1,0 +1,101 @@
+data "aws_caller_identity" "current" {}
+
+locals {
+  cluster_name = "aura"
+  tags = {
+    Project   = "aura"
+    ManagedBy = "terraform"
+  }
+}
+
+module "network" {
+  source           = "../../modules/network"
+  name             = local.cluster_name
+  azs              = var.azs
+  eks_cluster_name = local.cluster_name
+  tags             = local.tags
+}
+
+module "ecr" {
+  source = "../../modules/ecr"
+  tags   = local.tags
+}
+
+module "s3_documents" {
+  source               = "../../modules/s3_documents"
+  bucket_name          = "aura-documents-${data.aws_caller_identity.current.account_id}"
+  cors_allowed_origins = var.cors_allowed_origins
+  tags                 = local.tags
+}
+
+module "eks" {
+  source              = "../../modules/eks"
+  cluster_name        = local.cluster_name
+  private_subnet_ids  = module.network.private_subnet_ids
+  public_subnet_ids   = module.network.public_subnet_ids
+  node_instance_types = var.node_instance_types
+  node_desired_size   = var.node_desired_size
+  node_min_size       = var.node_desired_size
+  tags                = local.tags
+}
+
+# Un rol de Pod Identity por namespace: aislamiento de permisos entre
+# staging y prod aunque compartan clúster (ARCHITECTURE.md §3.6/§9).
+module "pod_identity_staging" {
+  source               = "../../modules/pod_identity"
+  cluster_name         = local.cluster_name
+  namespace            = "aura-staging"
+  documents_bucket_arn = module.s3_documents.bucket_arn
+  tags                 = local.tags
+  depends_on           = [module.eks]
+}
+
+module "pod_identity_prod" {
+  source               = "../../modules/pod_identity"
+  cluster_name         = local.cluster_name
+  namespace            = "aura-prod"
+  documents_bucket_arn = module.s3_documents.bucket_arn
+  tags                 = local.tags
+  depends_on           = [module.eks]
+}
+
+module "bedrock" {
+  source                = "../../modules/bedrock"
+  name                  = local.cluster_name
+  documents_bucket_arn  = module.s3_documents.bucket_arn
+  documents_bucket_name = module.s3_documents.bucket_name
+  tags                  = local.tags
+}
+
+module "alb_controller" {
+  source       = "../../modules/alb_controller"
+  cluster_name = local.cluster_name
+  tags         = local.tags
+  depends_on   = [module.eks]
+}
+
+module "jenkins" {
+  source              = "../../modules/jenkins"
+  vpc_id              = module.network.vpc_id
+  subnet_id           = module.network.private_subnet_ids[0]
+  instance_type       = var.jenkins_instance_type
+  ecr_repository_arns = [for repo in module.ecr.repository_urls : "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${split("/", repo)[1]}"]
+  tags                = local.tags
+}
+
+# Acceso de Jenkins a la API de Kubernetes del clúster (para los `kubectl
+# apply` del pipeline), con una política acotada en vez de admin total.
+resource "aws_eks_access_entry" "jenkins" {
+  cluster_name  = module.eks.cluster_name
+  principal_arn = module.jenkins.role_arn
+}
+
+resource "aws_eks_access_policy_association" "jenkins" {
+  cluster_name  = module.eks.cluster_name
+  principal_arn = module.jenkins.role_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+}
