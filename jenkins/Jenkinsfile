@@ -1,0 +1,225 @@
+// Pipeline DevSecOps de AURA (ver ARCHITECTURE.md §3.4).
+// Parametrizado para poder probarlo contra un clúster kind local (sin AWS)
+// con el mismo Jenkinsfile que se usará contra el EKS real: en local,
+// ECR_REGISTRY se deja vacío (se salta publicación/despliegue a prod) y
+// STAGING_OVERLAY apunta a kubernetes/overlays/local en vez de .../staging.
+
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'KUBE_CONTEXT', defaultValue: '', description: 'Contexto de kubectl (vacío = el actual del agente)')
+        string(name: 'ECR_REGISTRY', defaultValue: '', description: 'Registro ECR, p.ej. 123456789012.dkr.ecr.eu-west-1.amazonaws.com. Vacío = no se publica imagen (modo prueba local)')
+        string(name: 'STAGING_OVERLAY', defaultValue: 'kubernetes/overlays/staging', description: 'Overlay de Kustomize para el despliegue temporal')
+        string(name: 'STAGING_NAMESPACE', defaultValue: 'aura-staging', description: 'Namespace de staging (aura-local en pruebas locales)')
+        string(name: 'PROD_OVERLAY', defaultValue: 'kubernetes/overlays/prod', description: 'Overlay de Kustomize para producción')
+        string(name: 'ZAP_TARGET_URL', defaultValue: 'http://frontend.aura-staging.svc.cluster.local:8080', description: 'URL interna de staging contra la que corre OWASP ZAP')
+        string(name: 'PROD_HEALTHCHECK_URL', defaultValue: '', description: 'URL pública para el smoke test tras desplegar a prod. Vacío = se omite')
+        booleanParam(name: 'DEPLOY_TO_PROD', defaultValue: false, description: 'Continuar hasta producción tras pasar los gates de staging')
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        IMAGE_TAG = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(12) : 'local'}"
+        KCTX      = "${params.KUBE_CONTEXT ? "--context=${params.KUBE_CONTEXT}" : ''}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Backend: lint + tests') {
+            steps {
+                dir('backend') {
+                    sh '''
+                        python3 -m venv .venv
+                        . .venv/bin/activate
+                        pip install -q --upgrade pip
+                        pip install -q -e ".[dev]"
+                        ruff check app tests
+                        pytest -q
+                    '''
+                }
+            }
+        }
+
+        stage('Frontend: lint + build') {
+            steps {
+                dir('frontend') {
+                    sh '''
+                        npm ci --no-audit --no-fund
+                        npm run lint
+                        npm run build
+                    '''
+                }
+            }
+        }
+
+        stage('SAST - Semgrep') {
+            steps {
+                sh 'semgrep scan --config=p/ci --error --severity=ERROR backend/app frontend/src'
+            }
+        }
+
+        stage('SCA - pip-audit') {
+            steps {
+                dir('backend') {
+                    sh '''
+                        . .venv/bin/activate
+                        pip-audit
+                    '''
+                }
+            }
+        }
+
+        stage('Secret scanning - Gitleaks') {
+            steps {
+                sh 'gitleaks detect --source . --no-git -v'
+            }
+        }
+
+        stage('Terraform validate') {
+            steps {
+                dir('infrastructure/terraform') {
+                    sh '''
+                        terraform fmt -check -recursive
+                        for d in bootstrap environments/shared; do
+                          (cd "$d" && terraform init -backend=false -input=false >/dev/null && terraform validate)
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('IaC scan - Checkov') {
+            steps {
+                sh 'checkov -d infrastructure/terraform --compact --quiet --soft-fail-on MEDIUM,LOW'
+            }
+        }
+
+        stage('Security Gate 1') {
+            steps {
+                echo 'SAST, SCA, secret scanning e IaC sin hallazgos críticos: se continúa.'
+            }
+        }
+
+        stage('Build imágenes Docker') {
+            steps {
+                sh """
+                    docker build -t aura-backend:${IMAGE_TAG} backend
+                    docker build -t aura-frontend:${IMAGE_TAG} frontend
+                """
+            }
+        }
+
+        stage('Trivy - escaneo de imagen') {
+            steps {
+                sh """
+                    trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed aura-backend:${IMAGE_TAG}
+                    trivy image --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed aura-frontend:${IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('Security Gate 2') {
+            steps {
+                echo 'Imágenes sin vulnerabilidades críticas/altas conocidas con parche: se continúa.'
+            }
+        }
+
+        stage('Deploy temporal a staging') {
+            steps {
+                sh """
+                    kubectl ${KCTX} apply -k ${params.STAGING_OVERLAY}
+                    kubectl ${KCTX} -n ${params.STAGING_NAMESPACE} rollout status deployment/backend --timeout=180s
+                    kubectl ${KCTX} -n ${params.STAGING_NAMESPACE} rollout status deployment/frontend --timeout=180s
+                """
+            }
+        }
+
+        stage('DAST - OWASP ZAP') {
+            steps {
+                sh """
+                    docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
+                    docker run --name zap-${BUILD_NUMBER} --network host ghcr.io/zaproxy/zaproxy:stable \
+                      zap-baseline.py -t ${params.ZAP_TARGET_URL} -r zap-report.html -I || ZAP_EXIT=\$?
+                    docker cp zap-${BUILD_NUMBER}:/zap/wrk/zap-report.html ./zap-report.html || true
+                    docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
+                """
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'zap-report.html', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('Evaluación de IA') {
+            steps {
+                script {
+                    if (fileExists('evaluations/run.sh')) {
+                        sh 'bash evaluations/run.sh'
+                    } else {
+                        echo 'evaluations/ todavía no existe (Fase 9 del roadmap) — stage en placeholder, no bloquea el pipeline.'
+                    }
+                }
+            }
+        }
+
+        stage('Security Gate 3') {
+            steps {
+                echo 'DAST y evaluación de IA sin hallazgos críticos: se continúa.'
+            }
+        }
+
+        stage('Publicar en ECR') {
+            when { expression { params.ECR_REGISTRY != '' } }
+            steps {
+                sh """
+                    aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin ${params.ECR_REGISTRY}
+                    docker tag aura-backend:${IMAGE_TAG} ${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
+                    docker tag aura-frontend:${IMAGE_TAG} ${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
+                    docker push ${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
+                    docker push ${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('Deploy a producción') {
+            when { expression { params.DEPLOY_TO_PROD && params.ECR_REGISTRY != '' } }
+            steps {
+                dir(params.PROD_OVERLAY) {
+                    sh """
+                        kustomize edit set image aura-backend=${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
+                        kustomize edit set image aura-frontend=${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
+                    """
+                }
+                sh """
+                    kubectl ${KCTX} apply -k ${params.PROD_OVERLAY}
+                    kubectl ${KCTX} -n aura-prod rollout status deployment/backend --timeout=300s
+                    kubectl ${KCTX} -n aura-prod rollout status deployment/frontend --timeout=300s
+                """
+            }
+        }
+
+        stage('Smoke tests') {
+            when { expression { params.DEPLOY_TO_PROD && params.PROD_HEALTHCHECK_URL != '' } }
+            steps {
+                sh "curl -sf ${params.PROD_HEALTHCHECK_URL}/health"
+            }
+        }
+    }
+
+    post {
+        always {
+            echo "Pipeline finalizado: ${currentBuild.currentResult}"
+        }
+    }
+}

@@ -39,3 +39,4 @@ backend.hcl
 Thumbs.db
 .vscode/
 .idea/
+jenkins/docker/kubeconfig-internal.yaml
