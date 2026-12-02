@@ -8,6 +8,13 @@ RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
+# Parches de seguridad del SO base (encontrado por Trivy en el pipeline:
+# 78 CVEs HIGH/CRITICAL en musl, pcre2, zlib, nghttp2... de Alpine, todas
+# ya corregidas en los repositorios de Alpine pero nunca instaladas).
+USER root
+RUN apk update && apk upgrade --no-cache
+USER nginx
+
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 

@@ -1,5 +1,11 @@
 FROM python:3.12-slim AS base
 
+# Parches de seguridad del SO base (encontrado por Trivy en el pipeline:
+# libzstd1 traía una vulnerabilidad HIGH ya corregida en el repositorio
+# de Debian, pero nunca se instalaba porque esta imagen no actualizaba
+# nada tras el FROM).
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY pyproject.toml ./

@@ -13,7 +13,7 @@ pipeline {
         string(name: 'STAGING_OVERLAY', defaultValue: 'kubernetes/overlays/staging', description: 'Overlay de Kustomize para el despliegue temporal')
         string(name: 'STAGING_NAMESPACE', defaultValue: 'aura-staging', description: 'Namespace de staging (aura-local en pruebas locales)')
         string(name: 'PROD_OVERLAY', defaultValue: 'kubernetes/overlays/prod', description: 'Overlay de Kustomize para producción')
-        string(name: 'ZAP_TARGET_URL', defaultValue: 'http://frontend.aura-staging.svc.cluster.local:8080', description: 'URL interna de staging contra la que corre OWASP ZAP')
+        string(name: 'ZAP_PORT_FORWARD_PORT', defaultValue: '18080', description: 'Puerto local para el kubectl port-forward que usa OWASP ZAP')
         string(name: 'PROD_HEALTHCHECK_URL', defaultValue: '', description: 'URL pública para el smoke test tras desplegar a prod. Vacío = se omite')
         booleanParam(name: 'DEPLOY_TO_PROD', defaultValue: false, description: 'Continuar hasta producción tras pasar los gates de staging')
     }
@@ -182,13 +182,37 @@ pipeline {
 
         stage('DAST - OWASP ZAP') {
             steps {
-                sh """
-                    docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
-                    docker run --name zap-${BUILD_NUMBER} --network host ghcr.io/zaproxy/zaproxy:stable \
-                      zap-baseline.py -t ${params.ZAP_TARGET_URL} -r zap-report.html -I || ZAP_EXIT=\$?
-                    docker cp zap-${BUILD_NUMBER}:/zap/wrk/zap-report.html ./zap-report.html || true
-                    docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
-                """
+                // Jenkins es una EC2/contenedor fuera del clúster: no puede
+                // resolver *.svc.cluster.local (esa resolución solo existe
+                // dentro de un Pod, vía CoreDNS) ni alcanzar directamente
+                // la IP virtual de un Service ClusterIP. Esto es igual de
+                // cierto contra el EKS real que contra kind en local — un
+                // nodo EC2 normal tampoco tiene las rutas/iptables de
+                // kube-proxy. La solución correcta en ambos casos es la
+                // misma: un kubectl port-forward (autenticado contra la
+                // API de Kubernetes) a un puerto local, y apuntar ZAP ahí
+                // vía host.docker.internal.
+                script {
+                    sh """
+                        kubectl ${KCTX} -n ${params.STAGING_NAMESPACE} port-forward svc/frontend ${params.ZAP_PORT_FORWARD_PORT}:8080 > port-forward.log 2>&1 &
+                        echo \$! > port-forward.pid
+                        sleep 3
+                    """
+                    try {
+                        sh """
+                            docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
+                            docker run --name zap-${BUILD_NUMBER} --add-host=host.docker.internal:host-gateway ghcr.io/zaproxy/zaproxy:stable \
+                              zap-baseline.py -t http://host.docker.internal:${params.ZAP_PORT_FORWARD_PORT} -r zap-report.html -I || true
+                            docker cp zap-${BUILD_NUMBER}:/zap/wrk/zap-report.html ./zap-report.html || true
+                            docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
+                        """
+                    } finally {
+                        sh '''
+                            kill "$(cat port-forward.pid)" 2>/dev/null || true
+                            rm -f port-forward.pid
+                        '''
+                    }
+                }
             }
             post {
                 always {
