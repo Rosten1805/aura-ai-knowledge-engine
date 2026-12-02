@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     rag_min_relevance_score: float = 0.4
     max_upload_size_mb: int = 20
 
+    cors_allowed_origins: list[str] = ["http://localhost:5173"]
+
 
 @lru_cache
 def get_settings() -> Settings:

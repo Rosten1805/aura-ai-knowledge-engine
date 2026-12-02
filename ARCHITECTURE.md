@@ -400,10 +400,10 @@ El entorno **dev** vive en `docker-compose.yml` (local, sin AWS); **staging** y 
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| 1 | Diseño, arquitectura, costes, estructura | **En cierre — este documento** |
-| 2 | Backend FastAPI, endpoints, modelos, validaciones, tests | Pendiente de aprobación |
-| 3 | Motor RAG: Bedrock, ingestión, embeddings, recuperación, generación, fuentes | Pendiente |
-| 4 | Frontend básico | Pendiente |
+| 1 | Diseño, arquitectura, costes, estructura | Hecho |
+| 2 | Backend FastAPI, endpoints, modelos, validaciones, tests | Hecho — Smart Chat (documentos + chat), 16 tests, lint limpio |
+| 3 | Motor RAG: Bedrock, ingestión, embeddings, recuperación, generación, fuentes | Hecho (código); pendiente de probar contra una Knowledge Base real en AWS |
+| 4 | Frontend básico | Hecho — subida, listado/borrado y chat verificados en navegador contra S3 real (moto) |
 | 5 | Dockerización + Kubernetes local | Pendiente |
 | 6 | Infraestructura AWS (Terraform) | Pendiente — **requiere aprobación explícita antes de cualquier `apply`** |
 | 7 | Jenkins DevSecOps | Pendiente |

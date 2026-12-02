@@ -28,6 +28,7 @@ def get_document_store() -> DocumentStore:
         s3_client=get_s3_client(),
         bucket=settings.documents_bucket,
         presigned_url_expires_seconds=settings.presigned_url_expires_seconds,
+        max_upload_size_mb=settings.max_upload_size_mb,
     )
 
 

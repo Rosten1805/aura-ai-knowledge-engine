@@ -28,7 +28,7 @@ def create_upload_url(
     store: DocumentStore = Depends(get_document_store),
 ) -> UploadURLResponse:
     try:
-        metadata, upload_url, s3_key = store.create_upload_url(
+        metadata, upload_url, upload_fields, s3_key = store.create_upload_url(
             filename=request.filename, content_type=request.content_type
         )
     except UnsupportedFileTypeError as exc:
@@ -37,6 +37,7 @@ def create_upload_url(
     return UploadURLResponse(
         document_id=metadata.document_id,
         upload_url=upload_url,
+        upload_fields=upload_fields,
         s3_key=s3_key,
         expires_in=store.expires_in,
     )

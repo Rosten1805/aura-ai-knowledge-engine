@@ -1,6 +1,12 @@
+import base64
+import json
+
 import requests
 
 from app.models.documents import DocumentStatus
+from app.services.storage import S3DocumentStore
+
+from .conftest import TEST_BUCKET
 
 
 def _create_upload_url(client, filename="informe.pdf", content_type="application/pdf"):
@@ -21,12 +27,13 @@ def test_create_upload_url_rejects_unsupported_extension(client):
     assert response.status_code == 400
 
 
-def test_create_upload_url_returns_presigned_put(client):
+def test_create_upload_url_returns_presigned_post(client):
     body = _create_upload_url(client)
 
     assert body["document_id"]
     assert body["s3_key"].startswith(f"documents/{body['document_id']}/original")
     assert body["upload_url"].startswith("http")
+    assert "policy" in body["upload_fields"]
     assert body["expires_in"] == 900
 
 
@@ -64,9 +71,13 @@ def test_ingest_unknown_document_returns_404(client):
 
 def test_ingest_after_upload_moves_to_indexing_then_indexed(client, fake_rag):
     body = _create_upload_url(client)
-    # Simula la subida real del binario que haría el navegador vía la URL prefirmada.
-    put_response = requests.put(body["upload_url"], data=b"contenido de prueba")
-    assert put_response.status_code == 200
+    # Simula la subida real del binario que haría el navegador vía el POST prefirmado.
+    post_response = requests.post(
+        body["upload_url"],
+        data=body["upload_fields"],
+        files={"file": ("informe.pdf", b"contenido de prueba")},
+    )
+    assert post_response.status_code in (200, 201, 204)
 
     ingest_response = client.post(f"/api/v1/documents/{body['document_id']}/ingest")
     assert ingest_response.status_code == 200
@@ -96,3 +107,27 @@ def test_delete_unknown_document_returns_404(client):
     response = client.delete("/api/v1/documents/unknown-id")
 
     assert response.status_code == 404
+
+
+def test_presigned_post_policy_enforces_the_configured_size_limit(s3_client):
+    # moto no valida las condiciones de la política de un POST prefirmado
+    # (a diferencia de S3 real), así que se comprueba que la política firmada
+    # que generamos sí incluye el límite, en vez de confiar en que moto lo rechace.
+    limited_store = S3DocumentStore(
+        s3_client=s3_client,
+        bucket=TEST_BUCKET,
+        presigned_url_expires_seconds=900,
+        max_upload_size_mb=1,
+    )
+
+    _, _, upload_fields, _ = limited_store.create_upload_url(
+        filename="grande.pdf", content_type="application/pdf"
+    )
+
+    policy = json.loads(base64.b64decode(upload_fields["policy"]))
+    conditions = policy["conditions"]
+    size_condition = next(
+        c for c in conditions if isinstance(c, list) and c[0] == "content-length-range"
+    )
+
+    assert size_condition == ["content-length-range", 1, 1024 * 1024]

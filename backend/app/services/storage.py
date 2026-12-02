@@ -35,7 +35,7 @@ class DocumentStore(Protocol):
 
     def create_upload_url(
         self, filename: str, content_type: str
-    ) -> tuple[DocumentMetadata, str, str]: ...
+    ) -> tuple[DocumentMetadata, str, dict[str, str], str]: ...
 
     def list_documents(self) -> list[DocumentMetadata]: ...
 
@@ -51,14 +51,21 @@ class DocumentStore(Protocol):
 class S3DocumentStore:
     """Document metadata + original files, both kept in S3 (no extra database)."""
 
-    def __init__(self, s3_client, bucket: str, presigned_url_expires_seconds: int) -> None:
+    def __init__(
+        self,
+        s3_client,
+        bucket: str,
+        presigned_url_expires_seconds: int,
+        max_upload_size_mb: int = 20,
+    ) -> None:
         self._s3 = s3_client
         self._bucket = bucket
         self.expires_in = presigned_url_expires_seconds
+        self._max_upload_bytes = max_upload_size_mb * 1024 * 1024
 
     def create_upload_url(
         self, filename: str, content_type: str
-    ) -> tuple[DocumentMetadata, str, str]:
+    ) -> tuple[DocumentMetadata, str, dict[str, str], str]:
         extension = validate_extension(filename)
         document_id = uuid.uuid4().hex
         s3_key = f"{_document_prefix(document_id)}original{extension}"
@@ -92,12 +99,19 @@ class S3DocumentStore:
             ContentType="application/json",
         )
 
-        upload_url = self._s3.generate_presigned_url(
-            "put_object",
-            Params={"Bucket": self._bucket, "Key": s3_key},
+        # Presigned POST (no PUT): solo esta forma permite imponer un límite
+        # de tamaño (content-length-range) en S3 antes de aceptar la subida.
+        presigned = self._s3.generate_presigned_post(
+            Bucket=self._bucket,
+            Key=s3_key,
+            Fields={"Content-Type": content_type},
+            Conditions=[
+                {"Content-Type": content_type},
+                ["content-length-range", 1, self._max_upload_bytes],
+            ],
             ExpiresIn=self.expires_in,
         )
-        return metadata, upload_url, s3_key
+        return metadata, presigned["url"], presigned["fields"], s3_key
 
     def list_documents(self) -> list[DocumentMetadata]:
         documents: list[DocumentMetadata] = []

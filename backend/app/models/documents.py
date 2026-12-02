@@ -19,6 +19,7 @@ class UploadURLRequest(BaseModel):
 class UploadURLResponse(BaseModel):
     document_id: str
     upload_url: str
+    upload_fields: dict[str, str]
     s3_key: str
     expires_in: int
 
