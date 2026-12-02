@@ -1,0 +1,28 @@
+server {
+    listen 8080;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # El backend (FastAPI) vive en otro contenedor/Service; este proxy
+    # reproduce en local/K8s el mismo path-based routing que hará el
+    # Ingress (AWS Load Balancer Controller) en AWS.
+    location /api/ {
+        proxy_pass http://${BACKEND_HOST}/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location = /health {
+        proxy_pass http://${BACKEND_HOST}/health;
+    }
+
+    location = /metrics {
+        proxy_pass http://${BACKEND_HOST}/metrics;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

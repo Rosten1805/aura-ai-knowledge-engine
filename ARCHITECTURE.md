@@ -255,6 +255,19 @@ flowchart LR
 
 **Trade-off aceptado**: compartir clúster y VPC entre staging y prod no da aislamiento total (un pod mal configurado en staging podría competir por recursos del nodo si los `resources.limits` no están bien puestos; se mitiga con `ResourceQuota`/`LimitRange` por namespace). El aislamiento total exigiría una cuenta AWS independiente por entorno — se documenta como mejora futura, no se implementa ahora porque el coste (un EKS control plane adicional ≈ 73 $/mes, más NAT y ALB) no es proporcional a un proyecto de portfolio de un solo desarrollador.
 
+### 3.7 Dockerización y Kubernetes local — decisiones y lecciones (Fase 5)
+
+Verificado en dos entornos: `docker-compose` (dev individual) y un clúster `kind` real (`kubectl apply -k kubernetes/overlays/local`), ambos con subida, listado y borrado de documentos funcionando de extremo a extremo contra un S3 simulado (moto).
+
+- **El frontend actúa como edge proxy.** El contenedor de Nginx no solo sirve los estáticos: reenvía `/api/`, `/health` y `/metrics` al Service `backend` (`frontend/nginx.conf.template`). Esto simplifica el `Ingress` a una única regla (todo el tráfico va al Service `frontend`) en vez de reglas de path por cada servicio — así está construido el `Ingress` de `aura-prod` (§6.2 más abajo en la propuesta / `kubernetes/overlays/prod/ingress.yaml`).
+- **URL prefirmada "firmable" vs. "navegable".** Con S3 real, el endpoint de firma y el endpoint público son el mismo. Contra un S3 simulado en Docker/K8s, el backend resuelve el nombre interno (`moto:5000` o `moto.<namespace>.svc.cluster.local`) pero el navegador del host no. Se resuelve con un **segundo cliente boto3 solo para firmar** (`S3_PRESIGN_ENDPOINT_URL`, apuntando a `http://localhost:5001`), separado del cliente que usa el backend para sus propias llamadas a S3. En AWS real esta variable se deja vacía y no tiene efecto.
+- **`MAX_UPLOAD_SIZE_MB` solo se puede aplicar con POST prefirmado, no con PUT.** Se cambió `create_upload_url` de `generate_presigned_url("put_object")` a `generate_presigned_post` con la condición `content-length-range`, para que el límite de tamaño sea real y no configuración muerta.
+- **`enableServiceLinks: false` obligatorio.** Kubernetes inyecta variables de entorno al estilo Docker Links por cada Service del namespace (`<SERVICE>_PORT`, etc.). El Service `moto` provocaba que se inyectara `MOTO_PORT=tcp://...`, que colisiona con la variable `MOTO_PORT` que el propio `moto_server` usa para elegir su puerto — el pod entraba en `CrashLoopBackOff`. Se desactiva en todos los Deployments (no solo en `moto`) como higiene general.
+- **Idempotencia del `bucket-init`.** Tanto en `docker-compose` como en el `Job` de Kubernetes, crear el bucket falla si ya existe (al repetir `up`/`apply`). Se antepone un `s3api head-bucket` para que el paso sea seguro de repetir.
+- **Kustomize `base/` + `overlays/{local,staging,prod}`** en vez de manifiestos duplicados por entorno: los Deployments/Services son únicos; cada overlay aporta su `Namespace`, su `ConfigMap` (vía `configMapGenerator`, sin credenciales estáticas en staging/prod — la autenticación AWS la da EKS Pod Identity) y, en `prod`, el `Ingress` con anotaciones de ALB y el parche de réplicas a 2.
+- **Seguridad de los contenedores**: ambos Deployments corren como no-root, con `readOnlyRootFilesystem: true`, capacidades Linux eliminadas (`drop: ["ALL"]`) y `emptyDir` para los directorios que sí necesitan escritura (`/tmp`, y en Nginx también `/var/cache/nginx`, `/var/run`, `/etc/nginx/conf.d`).
+- **No probado, por quedar fuera del alcance de esta fase**: Ingress real con AWS Load Balancer Controller (solo existe en EKS) y el ingreso real de Bedrock/Knowledge Base (no hay mock disponible para `bedrock-agent` en moto) — ambos se verificarán en la Fase 6, contra AWS real y con aprobación previa.
+
 ---
 
 ## 4. Stack tecnológico (confirmado)
@@ -265,7 +278,7 @@ flowchart LR
 | Backend | Python 3.12, FastAPI, Pydantic v2, Boto3 | LangChain solo en Document Compare / Deep Research |
 | IA | Amazon Bedrock (modelo Nova + Titan Embeddings), Bedrock Knowledge Bases, S3 Vectors | OpenSearch Serverless como plan B si S3 Vectors no está disponible en `eu-west-1` |
 | Infra | Terraform ≥ 1.10, backend S3 con `use_lockfile = true` | Bootstrap aislado, sin backend remoto |
-| Orquestación | Amazon EKS (Managed Node Groups, multi-AZ), AWS Load Balancer Controller | 2 réplicas mínimo por servicio; namespaces `aura-staging` y `aura-prod` en el mismo clúster (ver §3.6) |
+| Orquestación | Amazon EKS (Managed Node Groups, multi-AZ), AWS Load Balancer Controller, manifests con Kustomize (`base` + `overlays/{local,staging,prod}`) | 2 réplicas mínimo por servicio; namespaces `aura-staging` y `aura-prod` en el mismo clúster (ver §3.6); overlay `local` verificado en `kind` (§3.7) |
 | CI/CD | Jenkins en EC2 (Instance Profile, sin acceso SSH) | Pipeline as Code (`Jenkinsfile`); administración vía AWS Systems Manager |
 | Seguridad del pipeline | Semgrep, pip-audit, Gitleaks, Checkov, Trivy, OWASP ZAP | Gates bloqueantes; **pip-audit** confirmado como herramienta de SCA (no Dependabot, para que el gate bloquee dentro del propio pipeline de Jenkins) |
 | Seguridad de infraestructura | IAM de mínimos privilegios, Secrets Manager, Systems Manager, Security Groups + NACLs, cifrado (S3 SSE, EBS con KMS, TLS en tránsito) | |
@@ -374,9 +387,12 @@ aura-ai-knowledge-engine/
 │       │   ├── staging/  # .tfvars - 1 réplica, recursos reducidos
 │       │   └── prod/     # .tfvars - 2 AZ, 2 NAT, 2 réplicas
 │       └── modules/
-├── kubernetes/
-│   ├── staging/          # manifests namespace aura-staging
-│   └── prod/             # manifests namespace aura-prod
+├── kubernetes/            # Kustomize: base/ + overlays/{local,staging,prod}
+│   ├── base/              # Deployments, Services, ServiceAccounts (genéricos)
+│   └── overlays/
+│       ├── local/         # namespace aura-local, moto+bucket-init incluidos, sin Ingress
+│       ├── staging/       # namespace aura-staging, sin Ingress (interno)
+│       └── prod/          # namespace aura-prod, 2 réplicas, Ingress ALB
 ├── jenkins/
 │   └── Jenkinsfile
 ├── monitoring/
@@ -401,10 +417,10 @@ El entorno **dev** vive en `docker-compose.yml` (local, sin AWS); **staging** y 
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Diseño, arquitectura, costes, estructura | Hecho |
-| 2 | Backend FastAPI, endpoints, modelos, validaciones, tests | Hecho — Smart Chat (documentos + chat), 16 tests, lint limpio |
+| 2 | Backend FastAPI, endpoints, modelos, validaciones, tests | Hecho — Smart Chat (documentos + chat), 18 tests, lint limpio |
 | 3 | Motor RAG: Bedrock, ingestión, embeddings, recuperación, generación, fuentes | Hecho (código); pendiente de probar contra una Knowledge Base real en AWS |
 | 4 | Frontend básico | Hecho — subida, listado/borrado y chat verificados en navegador contra S3 real (moto) |
-| 5 | Dockerización + Kubernetes local | Pendiente |
+| 5 | Dockerización + Kubernetes local | Hecho — imágenes Docker, `docker-compose` y overlay `local` desplegados y probados en un clúster `kind` real (ver §3.7) |
 | 6 | Infraestructura AWS (Terraform) | Pendiente — **requiere aprobación explícita antes de cualquier `apply`** |
 | 7 | Jenkins DevSecOps | Pendiente |
 | 8 | Observabilidad | Pendiente |

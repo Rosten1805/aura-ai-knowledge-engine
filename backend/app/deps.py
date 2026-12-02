@@ -13,6 +13,18 @@ def get_s3_client():
 
 
 @lru_cache
+def get_s3_presign_client():
+    settings = get_settings()
+    if not settings.s3_presign_endpoint_url:
+        return get_s3_client()
+    return boto3.client(
+        "s3",
+        region_name=settings.aws_region,
+        endpoint_url=settings.s3_presign_endpoint_url,
+    )
+
+
+@lru_cache
 def get_bedrock_agent_client():
     return boto3.client("bedrock-agent", region_name=get_settings().aws_region)
 
@@ -29,6 +41,7 @@ def get_document_store() -> DocumentStore:
         bucket=settings.documents_bucket,
         presigned_url_expires_seconds=settings.presigned_url_expires_seconds,
         max_upload_size_mb=settings.max_upload_size_mb,
+        presign_client=get_s3_presign_client(),
     )
 
 

@@ -1,0 +1,35 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: aura-staging
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Sin Ingress: aura-staging es interno (ver ARCHITECTURE.md §3.5/§3.6),
+# solo lo alcanzan el pipeline de Jenkins y OWASP ZAP dentro del clúster.
+
+configMapGenerator:
+  - name: backend-config
+    literals:
+      - AWS_REGION=eu-west-1
+      - DOCUMENTS_BUCKET=CHANGE_ME_terraform_output
+      - BEDROCK_KNOWLEDGE_BASE_ID=CHANGE_ME_terraform_output
+      - BEDROCK_DATA_SOURCE_ID=CHANGE_ME_terraform_output
+      - BEDROCK_MODEL_ARN=arn:aws:bedrock:eu-west-1::foundation-model/amazon.nova-pro-v1:0
+      - CORS_ALLOWED_ORIGINS=["https://staging.aura.internal"]
+      # Sin AWS_ACCESS_KEY_ID/SECRET: la autenticación AWS la da EKS Pod
+      # Identity (rol de app/services/storage.py y rag.py vía boto3),
+      # nunca credenciales estáticas en el ConfigMap.
+  - name: frontend-config
+    literals:
+      - BACKEND_HOST=backend:8000
+
+images:
+  - name: aura-backend
+    newName: CHANGE_ME.dkr.ecr.eu-west-1.amazonaws.com/aura-backend
+    newTag: CHANGE_ME
+  - name: aura-frontend
+    newName: CHANGE_ME.dkr.ecr.eu-west-1.amazonaws.com/aura-frontend
+    newTag: CHANGE_ME

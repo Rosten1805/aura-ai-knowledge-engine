@@ -4,7 +4,7 @@ Proyecto final de Bootcamp y pieza de portfolio profesional orientada a los perf
 
 AURA es una plataforma de inteligencia documental: convierte archivos (PDF, DOCX, TXT, Markdown) en conocimiento consultable mediante **Amazon Bedrock** y una arquitectura **RAG** (Retrieval-Augmented Generation), desplegada sobre infraestructura real en AWS con automatización DevSecOps completa.
 
-> **Estado actual: Fase 1 — Diseño.** Aún no hay código de aplicación ni infraestructura desplegada. El diseño detallado de la arquitectura, los diagramas, el presupuesto y las decisiones técnicas están en [ARCHITECTURE.md](ARCHITECTURE.md).
+> **Estado actual: Fases 1–5 completadas.** Smart Chat (backend + frontend) funciona de extremo a extremo contra S3 simulado, en local (Docker Compose) y en un clúster Kubernetes real (`kind`). Pendiente: desplegar contra AWS real (Fase 6, requiere aprobación explícita antes de cualquier coste). El diseño detallado de la arquitectura, los diagramas, el presupuesto y las decisiones técnicas están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -37,6 +37,20 @@ El proyecto avanza en 10 fases verificables (diseño → backend → motor RAG �
 
 El proyecto trabaja con tres entornos: **dev** (local, Docker Compose, sin AWS), y **staging**/**prod** como namespaces separados dentro del mismo clúster EKS — detalle completo en [ARCHITECTURE.md §3.6](ARCHITECTURE.md#36-estrategia-de-entornos-dev--staging--prod).
 
+## Ejecutar en local
+
+Sin tocar AWS, con S3 simulado (moto):
+
+```bash
+docker compose up -d --build
+# frontend: http://localhost:8080  (Nginx hace de proxy a /api, /health, /metrics)
+# backend:  http://localhost:8000
+```
+
+El chat y la ingesta llamarán a Bedrock real y fallarán con un 502 controlado si no hay credenciales/Knowledge Base configuradas — es el comportamiento esperado hasta la Fase 6. Subida, listado y borrado de documentos funcionan completos contra el S3 simulado.
+
+También hay manifests de Kubernetes (Kustomize) en `kubernetes/`, verificados en un clúster `kind` local — ver [ARCHITECTURE.md §3.7](ARCHITECTURE.md#37-dockerización-y-kubernetes-local--decisiones-y-lecciones-fase-5).
+
 ## Restricciones del proyecto
 
 - No se despliega ni destruye infraestructura en AWS sin aprobación explícita.
@@ -50,7 +64,7 @@ aura-ai-knowledge-engine/
 ├── backend/            # FastAPI, lógica de negocio, tests
 ├── frontend/           # React + TypeScript
 ├── infrastructure/     # Terraform (bootstrap, environments/staging+prod, modules)
-├── kubernetes/         # Manifests por entorno (staging/, prod/)
+├── kubernetes/         # Kustomize: base/ + overlays/{local,staging,prod}
 ├── jenkins/            # Jenkinsfile y pipeline DevSecOps
 ├── monitoring/         # Prometheus y Grafana
 ├── security/           # Políticas y configuración de seguridad
@@ -62,4 +76,4 @@ aura-ai-knowledge-engine/
 
 ## Próximos pasos
 
-Con la Fase 1 aprobada, el siguiente paso es la **Fase 2**: definición de los endpoints FastAPI, los modelos Pydantic y la suite de tests del backend, sin tocar todavía infraestructura AWS.
+Siguiente: **Fase 6**, infraestructura AWS real con Terraform. No se ejecutará ningún `terraform apply` ni se creará ningún recurso que genere coste sin aprobación explícita previa.

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app: aura-backend
+spec:
+  type: ClusterIP
+  selector:
+    app: aura-backend
+  ports:
+    - port: 8000
+      targetPort: 8000
+      name: http

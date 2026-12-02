@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     aws_region: str = "eu-west-1"
 
     documents_bucket: str = "aura-documents-dev"
+    # Solo para desarrollo local contra un S3 simulado (moto): endpoint
+    # alcanzable desde el navegador del host, distinto del interno que usa
+    # el propio backend (p. ej. http://localhost:5001 vs. http://moto:5000).
+    # En AWS real se deja sin definir: no hace falta, el endpoint ya es público.
+    s3_presign_endpoint_url: str | None = None
 
     bedrock_knowledge_base_id: str = ""
     bedrock_data_source_id: str = ""

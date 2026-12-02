@@ -57,8 +57,16 @@ class S3DocumentStore:
         bucket: str,
         presigned_url_expires_seconds: int,
         max_upload_size_mb: int = 20,
+        presign_client=None,
     ) -> None:
         self._s3 = s3_client
+        # Cliente usado solo para FIRMAR la URL de subida. En AWS real es el
+        # mismo cliente (el endpoint de S3 ya es público). En desarrollo
+        # local contra moto, el navegador corre en el host y no puede
+        # resolver el nombre de red interno de Docker (p. ej. "moto"), así
+        # que se firma con un cliente apuntando al puerto publicado en
+        # localhost, mientras el resto de operaciones usa el interno.
+        self._presign_s3 = presign_client or s3_client
         self._bucket = bucket
         self.expires_in = presigned_url_expires_seconds
         self._max_upload_bytes = max_upload_size_mb * 1024 * 1024
@@ -101,7 +109,7 @@ class S3DocumentStore:
 
         # Presigned POST (no PUT): solo esta forma permite imponer un límite
         # de tamaño (content-length-range) en S3 antes de aceptar la subida.
-        presigned = self._s3.generate_presigned_post(
+        presigned = self._presign_s3.generate_presigned_post(
             Bucket=self._bucket,
             Key=s3_key,
             Fields={"Content-Type": content_type},

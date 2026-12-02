@@ -1,0 +1,48 @@
+services:
+  moto:
+    image: motoserver/moto:latest
+    ports:
+      - "5001:5000"
+
+  bucket-init:
+    image: amazon/aws-cli:2.17.62
+    depends_on:
+      - moto
+    environment:
+      AWS_ACCESS_KEY_ID: testing
+      AWS_SECRET_ACCESS_KEY: testing
+      AWS_DEFAULT_REGION: eu-west-1
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          aws --endpoint-url=http://moto:5000 s3api head-bucket --bucket aura-dev-local 2>/dev/null && exit 0;
+          aws --endpoint-url=http://moto:5000 s3 mb s3://aura-dev-local --region eu-west-1 && exit 0;
+          sleep 2;
+        done;
+        exit 1
+
+  backend:
+    build: ./backend
+    depends_on:
+      bucket-init:
+        condition: service_completed_successfully
+    environment:
+      AWS_ENDPOINT_URL_S3: http://moto:5000
+      S3_PRESIGN_ENDPOINT_URL: http://localhost:5001
+      AWS_ACCESS_KEY_ID: testing
+      AWS_SECRET_ACCESS_KEY: testing
+      AWS_REGION: eu-west-1
+      DOCUMENTS_BUCKET: aura-dev-local
+      CORS_ALLOWED_ORIGINS: '["http://localhost:8080"]'
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    environment:
+      BACKEND_HOST: backend:8000
+    ports:
+      - "8080:8080"
