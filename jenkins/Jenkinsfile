@@ -191,10 +191,15 @@ pipeline {
                 // kube-proxy. La solución correcta en ambos casos es la
                 // misma: un kubectl port-forward (autenticado contra la
                 // API de Kubernetes) a un puerto local, y apuntar ZAP ahí
-                // vía host.docker.internal.
+                // vía host.docker.internal. --address 0.0.0.0 es obligatorio:
+                // port-forward solo escucha en loopback por defecto, y un
+                // servicio solo-loopback no es alcanzable desde un
+                // contenedor hermano ni siquiera en un EC2 real (el
+                // host-gateway de Docker llega a la interfaz real del host,
+                // no a su loopback).
                 script {
                     sh """
-                        kubectl ${env.KCTX} -n ${params.STAGING_NAMESPACE} port-forward svc/frontend ${params.ZAP_PORT_FORWARD_PORT}:8080 > port-forward.log 2>&1 &
+                        kubectl ${env.KCTX} -n ${params.STAGING_NAMESPACE} port-forward --address 0.0.0.0 svc/frontend ${params.ZAP_PORT_FORWARD_PORT}:8080 > port-forward.log 2>&1 &
                         echo \$! > port-forward.pid
                         sleep 3
                     """
@@ -209,11 +214,20 @@ pipeline {
                         // se guarda redirigiendo stdout, sin tubería, para
                         // que el código de salida real de ZAP (y no el de
                         // `tee`) sea el que decida si esta etapa falla.
+                        //
+                        // set +e/-e alrededor del docker run: con `sh -e`
+                        // (activo por defecto en los steps de Jenkins), un
+                        // exit code != 0 aborta el script en esa misma
+                        // línea, antes de poder capturarlo en la siguiente
+                        // -- exactamente lo que ocultó el primer intento de
+                        // este fix y dejó la build en un FAILURE sin pistas.
                         sh """
                             docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
+                            set +e
                             docker run --name zap-${BUILD_NUMBER} --add-host=host.docker.internal:host-gateway ghcr.io/zaproxy/zaproxy:stable \
                               zap-baseline.py -t http://host.docker.internal:${params.ZAP_PORT_FORWARD_PORT} -I > zap-output.txt 2>&1
                             ZAP_EXIT=\$?
+                            set -e
                             cat zap-output.txt
                             docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
                             exit \$ZAP_EXIT
