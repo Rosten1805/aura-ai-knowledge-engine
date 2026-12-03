@@ -199,12 +199,24 @@ pipeline {
                         sleep 3
                     """
                     try {
+                        // zap-baseline.py rechaza cualquier opción basada en
+                        // fichero (-r/-x/-w...) si /zap/wrk no está montado
+                        // como volumen -- y en este Jenkins containerizado
+                        // no se puede montar un bind mount válido (la ruta
+                        // del workspace no es una ruta real del host). Se
+                        // evita el problema no pidiéndole ningún fichero:
+                        // su salida ya trae el resumen PASS/WARN/FAIL, que
+                        // se guarda redirigiendo stdout, sin tubería, para
+                        // que el código de salida real de ZAP (y no el de
+                        // `tee`) sea el que decida si esta etapa falla.
                         sh """
                             docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
                             docker run --name zap-${BUILD_NUMBER} --add-host=host.docker.internal:host-gateway ghcr.io/zaproxy/zaproxy:stable \
-                              zap-baseline.py -t http://host.docker.internal:${params.ZAP_PORT_FORWARD_PORT} -r zap-report.html -I || true
-                            docker cp zap-${BUILD_NUMBER}:/zap/wrk/zap-report.html ./zap-report.html || true
+                              zap-baseline.py -t http://host.docker.internal:${params.ZAP_PORT_FORWARD_PORT} -I > zap-output.txt 2>&1
+                            ZAP_EXIT=\$?
+                            cat zap-output.txt
                             docker rm -f zap-${BUILD_NUMBER} >/dev/null 2>&1 || true
+                            exit \$ZAP_EXIT
                         """
                     } finally {
                         sh '''
@@ -216,7 +228,7 @@ pipeline {
             }
             post {
                 always {
-                    archiveArtifacts artifacts: 'zap-report.html', allowEmptyArchive: true
+                    archiveArtifacts artifacts: 'zap-output.txt', allowEmptyArchive: true
                 }
             }
         }
