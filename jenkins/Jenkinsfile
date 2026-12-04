@@ -25,12 +25,6 @@ pipeline {
 
     environment {
         IMAGE_TAG = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(12) : 'local'}"
-        // Sin interpolación anidada (GString dentro de otra GString): el
-        // bloque "environment" declarativo la evalúa mal y deja KCTX en
-        // null real, que luego el paso "sh" imprime como el texto literal
-        // "null" (visto en real: "kubectl null apply ..."). Se usa
-        // concatenación simple en su lugar.
-        KCTX      = "${params.KUBE_CONTEXT?.trim() ? '--context=' + params.KUBE_CONTEXT : ''}"
     }
 
     stages {
@@ -177,10 +171,15 @@ pipeline {
 
         stage('Deploy temporal a staging') {
             steps {
+                // El flag de contexto se calcula aquí, no en una variable
+                // de environment{}: una KCTX precalculada ahí (GString con
+                // params dentro) quedaba en null real y el "sh" la imprimía
+                // como el texto literal "null" (visto en real contra el
+                // EKS: "kubectl null apply ...").
                 sh """
-                    kubectl ${env.KCTX} apply -k ${params.STAGING_OVERLAY}
-                    kubectl ${env.KCTX} -n ${params.STAGING_NAMESPACE} rollout status deployment/backend --timeout=180s
-                    kubectl ${env.KCTX} -n ${params.STAGING_NAMESPACE} rollout status deployment/frontend --timeout=180s
+                    kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} apply -k ${params.STAGING_OVERLAY}
+                    kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n ${params.STAGING_NAMESPACE} rollout status deployment/backend --timeout=180s
+                    kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n ${params.STAGING_NAMESPACE} rollout status deployment/frontend --timeout=180s
                 """
             }
         }
@@ -204,7 +203,7 @@ pipeline {
                 // no a su loopback).
                 script {
                     sh """
-                        kubectl ${env.KCTX} -n ${params.STAGING_NAMESPACE} port-forward --address 0.0.0.0 svc/frontend ${params.ZAP_PORT_FORWARD_PORT}:8080 > port-forward.log 2>&1 &
+                        kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n ${params.STAGING_NAMESPACE} port-forward --address 0.0.0.0 svc/frontend ${params.ZAP_PORT_FORWARD_PORT}:8080 > port-forward.log 2>&1 &
                         echo \$! > port-forward.pid
                         sleep 3
                     """
@@ -293,9 +292,9 @@ pipeline {
                     """
                 }
                 sh """
-                    kubectl ${env.KCTX} apply -k ${params.PROD_OVERLAY}
-                    kubectl ${env.KCTX} -n aura-prod rollout status deployment/backend --timeout=300s
-                    kubectl ${env.KCTX} -n aura-prod rollout status deployment/frontend --timeout=300s
+                    kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} apply -k ${params.PROD_OVERLAY}
+                    kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n aura-prod rollout status deployment/backend --timeout=300s
+                    kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n aura-prod rollout status deployment/frontend --timeout=300s
                 """
             }
         }
