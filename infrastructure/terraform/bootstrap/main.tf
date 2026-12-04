@@ -126,3 +126,31 @@ resource "aws_s3_bucket_logging" "tfstate" {
   target_bucket = aws_s3_bucket.access_logs.id
   target_prefix = "tfstate-bucket/"
 }
+
+# Red de seguridad de coste: en un Lab de AWS Academy con presupuesto fijo,
+# nada avisa por email si el gasto se dispara mientras la infraestructura de
+# environments/shared está desplegada. Avisa al 50% y al 80% del límite,
+# antes de que el Lab se quede sin saldo (ver ARCHITECTURE.md §6/§9).
+resource "aws_budgets_budget" "lab_cost_cap" {
+  name         = "aura-lab-budget"
+  budget_type  = "COST"
+  limit_amount = var.budget_limit_usd
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 50
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_alert_email]
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 80
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_alert_email]
+  }
+}
