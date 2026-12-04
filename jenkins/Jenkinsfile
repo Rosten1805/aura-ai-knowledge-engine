@@ -25,7 +25,12 @@ pipeline {
 
     environment {
         IMAGE_TAG = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(12) : 'local'}"
-        KCTX      = "${params.KUBE_CONTEXT ? "--context=${params.KUBE_CONTEXT}" : ''}"
+        // Sin interpolación anidada (GString dentro de otra GString): el
+        // bloque "environment" declarativo la evalúa mal y deja KCTX en
+        // null real, que luego el paso "sh" imprime como el texto literal
+        // "null" (visto en real: "kubectl null apply ..."). Se usa
+        // concatenación simple en su lugar.
+        KCTX      = "${params.KUBE_CONTEXT?.trim() ? '--context=' + params.KUBE_CONTEXT : ''}"
     }
 
     stages {
