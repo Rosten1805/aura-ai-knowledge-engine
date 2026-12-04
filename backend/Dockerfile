@@ -4,7 +4,11 @@ FROM python:3.12-slim AS base
 # libzstd1 traía una vulnerabilidad HIGH ya corregida en el repositorio
 # de Debian, pero nunca se instalaba porque esta imagen no actualizaba
 # nada tras el FROM).
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+# El Lab de AWS Academy bloquea el puerto 80 saliente (confirmado: HTTPS
+# funciona, HTTP da timeout) y el mirror de deb.debian.org de esta imagen
+# usa http:// por defecto — se fuerza https:// para que apt pueda salir.
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 

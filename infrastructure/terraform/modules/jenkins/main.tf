@@ -5,9 +5,15 @@ data "aws_ami" "al2023" {
   most_recent = true
   owners      = ["amazon"]
 
+  # "al2023-ami-*-x86_64" hace match también con la variante
+  # "al2023-ami-minimal-*-x86_64", que NO trae el agente SSM preinstalado
+  # (visto en real: la instancia nunca se registraba en SSM). Se exige
+  # "al2023-ami-20XX." justo después de "ami-" para quedarnos con la AMI
+  # estándar. El user_data instala el agente de todos modos como defensa
+  # adicional, por si esto cambiara en el futuro.
   filter {
     name   = "name"
-    values = ["al2023-ami-*-x86_64"]
+    values = ["al2023-ami-20*-x86_64"]
   }
 }
 
