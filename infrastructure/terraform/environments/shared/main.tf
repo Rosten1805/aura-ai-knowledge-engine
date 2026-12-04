@@ -56,12 +56,13 @@ resource "aws_kms_alias" "shared" {
 }
 
 module "network" {
-  source           = "../../modules/network"
-  name             = local.cluster_name
-  azs              = var.azs
-  eks_cluster_name = local.cluster_name
-  kms_key_arn      = aws_kms_key.shared.arn
-  tags             = local.tags
+  source                   = "../../modules/network"
+  name                     = local.cluster_name
+  azs                      = var.azs
+  eks_cluster_name         = local.cluster_name
+  kms_key_arn              = aws_kms_key.shared.arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  tags                     = local.tags
 }
 
 module "ecr" {
@@ -78,62 +79,74 @@ module "s3_documents" {
 }
 
 module "eks" {
-  source              = "../../modules/eks"
-  cluster_name        = local.cluster_name
-  private_subnet_ids  = module.network.private_subnet_ids
-  public_subnet_ids   = module.network.public_subnet_ids
-  node_instance_types = var.node_instance_types
-  node_desired_size   = var.node_desired_size
-  node_min_size       = var.node_desired_size
-  kms_key_arn         = aws_kms_key.shared.arn
-  tags                = local.tags
+  source                   = "../../modules/eks"
+  cluster_name             = local.cluster_name
+  private_subnet_ids       = module.network.private_subnet_ids
+  public_subnet_ids        = module.network.public_subnet_ids
+  node_instance_types      = var.node_instance_types
+  node_desired_size        = var.node_desired_size
+  node_min_size            = var.node_desired_size
+  kms_key_arn              = aws_kms_key.shared.arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  tags                     = local.tags
 }
 
 # Un rol de Pod Identity por namespace: aislamiento de permisos entre
 # staging y prod aunque compartan clúster (ARCHITECTURE.md §3.6/§9).
 module "pod_identity_staging" {
-  source               = "../../modules/pod_identity"
-  cluster_name         = local.cluster_name
-  namespace            = "aura-staging"
-  documents_bucket_arn = module.s3_documents.bucket_arn
-  kms_key_arn          = aws_kms_key.shared.arn
-  tags                 = local.tags
-  depends_on           = [module.eks]
+  source                   = "../../modules/pod_identity"
+  cluster_name             = local.cluster_name
+  namespace                = "aura-staging"
+  documents_bucket_arn     = module.s3_documents.bucket_arn
+  kms_key_arn              = aws_kms_key.shared.arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  tags                     = local.tags
+  depends_on               = [module.eks]
 }
 
 module "pod_identity_prod" {
-  source               = "../../modules/pod_identity"
-  cluster_name         = local.cluster_name
-  namespace            = "aura-prod"
-  documents_bucket_arn = module.s3_documents.bucket_arn
-  kms_key_arn          = aws_kms_key.shared.arn
-  tags                 = local.tags
-  depends_on           = [module.eks]
+  source                   = "../../modules/pod_identity"
+  cluster_name             = local.cluster_name
+  namespace                = "aura-prod"
+  documents_bucket_arn     = module.s3_documents.bucket_arn
+  kms_key_arn              = aws_kms_key.shared.arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  tags                     = local.tags
+  depends_on               = [module.eks]
 }
 
-module "bedrock" {
-  source                = "../../modules/bedrock"
-  name                  = local.cluster_name
-  documents_bucket_arn  = module.s3_documents.bucket_arn
-  documents_bucket_name = module.s3_documents.bucket_name
-  kms_key_arn           = aws_kms_key.shared.arn
-  tags                  = local.tags
-}
+# Deshabilitado en esta cuenta: OpenSearch Serverless (backend vectorial
+# de este módulo) está bloqueado por una SCP explícita a nivel de
+# organización de AWS Academy (confirmado al desplegar: "explicit deny in
+# a service control policy" sobre aoss:CreateSecurityPolicy). No es un
+# problema de permisos del rol/boundary — no hay forma de evitarlo desde
+# Terraform. Módulo conservado para desplegar fuera de Academy.
+# module "bedrock" {
+#   source                   = "../../modules/bedrock"
+#   name                     = local.cluster_name
+#   documents_bucket_arn     = module.s3_documents.bucket_arn
+#   documents_bucket_name    = module.s3_documents.bucket_name
+#   kms_key_arn              = aws_kms_key.shared.arn
+#   permissions_boundary_arn = var.permissions_boundary_arn
+#   tags                     = local.tags
+# }
 
 module "alb_controller" {
-  source       = "../../modules/alb_controller"
-  cluster_name = local.cluster_name
-  tags         = local.tags
-  depends_on   = [module.eks]
+  source                   = "../../modules/alb_controller"
+  cluster_name             = local.cluster_name
+  permissions_boundary_arn = var.permissions_boundary_arn
+  tags                     = local.tags
+  depends_on               = [module.eks]
 }
 
 module "jenkins" {
-  source              = "../../modules/jenkins"
-  vpc_id              = module.network.vpc_id
-  subnet_id           = module.network.private_subnet_ids[0]
-  instance_type       = var.jenkins_instance_type
-  ecr_repository_arns = [for repo in module.ecr.repository_urls : "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${split("/", repo)[1]}"]
-  tags                = local.tags
+  source                   = "../../modules/jenkins"
+  vpc_id                   = module.network.vpc_id
+  subnet_id                = module.network.private_subnet_ids[0]
+  instance_type            = var.jenkins_instance_type
+  ecr_repository_arns      = [for repo in module.ecr.repository_urls : "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${split("/", repo)[1]}"]
+  permissions_boundary_arn = var.permissions_boundary_arn
+  tags                     = local.tags
 }
 
 # Acceso de Jenkins a la API de Kubernetes del clúster (para los `kubectl
@@ -151,4 +164,10 @@ resource "aws_eks_access_policy_association" "jenkins" {
   access_scope {
     type = "cluster"
   }
+
+  # Sin esta dependencia explícita, ambos recursos se crean en paralelo (solo
+  # comparten atributos de entrada, no una dependencia real de Terraform) y
+  # la asociación puede llegar antes de que el access entry esté propagado,
+  # fallando con ResourceNotFoundException (visto al desplegar).
+  depends_on = [aws_eks_access_entry.jenkins]
 }

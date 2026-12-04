@@ -46,6 +46,12 @@ variable "node_capacity_type" {
   default     = "ON_DEMAND"
 }
 
+variable "permissions_boundary_arn" {
+  description = "ARN de un permissions boundary IAM a adjuntar a los roles de este módulo (AWS Academy Learner Lab lo exige para poder crear roles; null si no aplica)."
+  type        = string
+  default     = null
+}
+
 variable "tags" {
   type    = map(string)
   default = {}

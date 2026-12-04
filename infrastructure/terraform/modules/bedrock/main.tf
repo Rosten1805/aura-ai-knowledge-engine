@@ -7,7 +7,10 @@
 data "aws_caller_identity" "current" {}
 
 resource "aws_iam_role" "knowledge_base" {
-  name = "${var.name}-kb"
+  # AWS Academy Learner Lab exige el prefijo "student-" en el nombre de
+  # cualquier rol IAM nuevo, además del permissions boundary.
+  name                 = "student-${var.name}-kb"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

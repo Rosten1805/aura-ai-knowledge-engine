@@ -4,7 +4,7 @@ Proyecto final de Bootcamp y pieza de portfolio profesional orientada a los perf
 
 AURA es una plataforma de inteligencia documental: convierte archivos (PDF, DOCX, TXT, Markdown) en conocimiento consultable mediante **Amazon Bedrock** y una arquitectura **RAG** (Retrieval-Augmented Generation), desplegada sobre infraestructura real en AWS con automatización DevSecOps completa.
 
-> **Estado actual: Fases 1–6 completadas.** Smart Chat (backend + frontend) funciona de extremo a extremo contra S3 simulado, en local (Docker Compose) y en un clúster Kubernetes real (`kind`). La infraestructura AWS está escrita en Terraform y validada contra el proveedor real, pero **no desplegada** — el primer `apply` real sigue pendiente de aprobación explícita (ninguna acción que genere coste se ejecuta sin confirmarlo antes). El diseño detallado de la arquitectura, los diagramas, el presupuesto y las decisiones técnicas están en [ARCHITECTURE.md](ARCHITECTURE.md).
+> **Estado actual: Fases 1–7 completadas.** Smart Chat (backend + frontend) funciona de extremo a extremo contra S3 simulado, en local (Docker Compose) y en un clúster Kubernetes real (`kind`). La infraestructura AWS (VPC, EKS, ECR, S3, Jenkins, IAM) está **desplegada de verdad** sobre una cuenta real de AWS Academy Learner Lab, con aprobación explícita previa; Bedrock Knowledge Base/OpenSearch Serverless queda bloqueado por una política de organización de esa cuenta y no está desplegado (ver ARCHITECTURE.md §3.9). El pipeline Jenkins DevSecOps (Semgrep, pip-audit, Gitleaks, Checkov, Trivy, OWASP ZAP) está verificado localmente stage a stage con salida real de cada herramienta. El diseño detallado de la arquitectura, los diagramas, el presupuesto y las decisiones técnicas están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -47,7 +47,7 @@ docker compose up -d --build
 # backend:  http://localhost:8000
 ```
 
-El chat y la ingesta llamarán a Bedrock real y fallarán con un 502 controlado si no hay credenciales/Knowledge Base configuradas — es el comportamiento esperado hasta la Fase 6. Subida, listado y borrado de documentos funcionan completos contra el S3 simulado.
+En local (Docker Compose/`kind`), el chat y la ingesta llaman a Bedrock real y fallan con un 502 controlado si no hay credenciales/Knowledge Base configuradas — comportamiento esperado, ya que Bedrock Knowledge Base no está desplegado en la cuenta de AWS Academy usada para este proyecto (ver ARCHITECTURE.md §3.9). Subida, listado y borrado de documentos funcionan completos contra el S3 simulado.
 
 También hay manifests de Kubernetes (Kustomize) en `kubernetes/`, verificados en un clúster `kind` local — ver [ARCHITECTURE.md §3.7](ARCHITECTURE.md#37-dockerización-y-kubernetes-local--decisiones-y-lecciones-fase-5).
 
@@ -76,4 +76,4 @@ aura-ai-knowledge-engine/
 
 ## Próximos pasos
 
-Siguiente: **Fase 7**, pipeline Jenkins DevSecOps. El primer `terraform apply` real (Fase 6) sigue pendiente de aprobación explícita y no se ejecutará sin ella.
+Siguiente: **Fase 8**, observabilidad (Prometheus/Grafana). Cualquier nueva acción que genere coste en AWS (p. ej. desplegar el stack de observabilidad) seguirá pidiendo aprobación explícita antes de ejecutarse.

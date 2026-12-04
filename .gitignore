@@ -23,6 +23,7 @@ build/
 *.tfstate.*
 *.tfvars
 !**/*.tfvars.example
+*.tfplan
 backend.hcl
 !**/backend.hcl.example
 # .terraform.lock.hcl SÍ se commitea (fija las versiones de provider)

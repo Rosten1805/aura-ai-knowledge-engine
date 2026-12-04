@@ -17,13 +17,16 @@ data "http" "alb_controller_policy" {
   url = "https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/${var.controller_version}/docs/install/iam_policy.json"
 }
 
+# AWS Academy Learner Lab exige el prefijo "student-" en el nombre de
+# cualquier rol/política IAM nueva, además del permissions boundary.
 resource "aws_iam_policy" "alb_controller" {
-  name   = "${var.cluster_name}-alb-controller"
+  name   = "student-${var.cluster_name}-alb-controller"
   policy = data.http.alb_controller_policy.response_body
 }
 
 resource "aws_iam_role" "alb_controller" {
-  name = "${var.cluster_name}-alb-controller"
+  name                 = "student-${var.cluster_name}-alb-controller"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

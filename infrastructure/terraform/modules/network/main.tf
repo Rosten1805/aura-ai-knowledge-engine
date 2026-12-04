@@ -161,7 +161,11 @@ resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
 }
 
 resource "aws_iam_role" "vpc_flow_logs" {
-  name = "${var.name}-vpc-flow-logs"
+  # AWS Academy Learner Lab solo permite crear/gestionar roles IAM cuyo
+  # nombre empiece por "student-" (además del permissions boundary), ver
+  # memoria de proyecto "AWS Academy StudentBoundary".
+  name                 = "student-${var.name}-vpc-flow-logs"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

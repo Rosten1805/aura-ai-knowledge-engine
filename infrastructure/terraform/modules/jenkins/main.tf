@@ -12,7 +12,10 @@ data "aws_ami" "al2023" {
 }
 
 resource "aws_iam_role" "jenkins" {
-  name = "${var.name}-role"
+  # AWS Academy Learner Lab exige el prefijo "student-" en el nombre de
+  # cualquier rol/instance profile IAM nuevo, además del permissions boundary.
+  name                 = "student-${var.name}-role"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -62,7 +65,7 @@ resource "aws_iam_role_policy" "ecr_push" {
 }
 
 resource "aws_iam_instance_profile" "jenkins" {
-  name = "${var.name}-profile"
+  name = "student-${var.name}-profile"
   role = aws_iam_role.jenkins.name
 }
 

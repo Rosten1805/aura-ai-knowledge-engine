@@ -2,7 +2,10 @@
 # endpoint público (para kubectl/CI) y privado (para los propios nodos).
 
 resource "aws_iam_role" "cluster" {
-  name = "${var.cluster_name}-cluster"
+  # AWS Academy Learner Lab exige el prefijo "student-" en el nombre de
+  # cualquier rol IAM nuevo, además del permissions boundary.
+  name                 = "student-${var.cluster_name}-cluster"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -51,6 +54,17 @@ resource "aws_eks_cluster" "this" {
     endpoint_private_access = true
   }
 
+  # Necesario para usar aws_eks_access_entry/aws_eks_access_policy_association
+  # (acceso de Jenkins vía IAM, no vía aws-auth ConfigMap).
+  # bootstrap_cluster_creator_admin_permissions se fija explícitamente a su
+  # valor por defecto real (true): es un atributo solo de creación — si se
+  # deja en null aquí, Terraform ve un diff frente al valor ya existente y
+  # fuerza un reemplazo completo del clúster.
+  access_config {
+    authentication_mode                         = "API_AND_CONFIG_MAP"
+    bootstrap_cluster_creator_admin_permissions = true
+  }
+
   # Cifra los Secrets de Kubernetes en reposo con KMS, además del cifrado
   # de disco de etcd que ya aplica EKS por defecto (Checkov CKV_AWS_58).
   encryption_config {
@@ -78,7 +92,8 @@ resource "aws_cloudwatch_log_group" "cluster" {
 }
 
 resource "aws_iam_role" "node" {
-  name = "${var.cluster_name}-node"
+  name                 = "student-${var.cluster_name}-node"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

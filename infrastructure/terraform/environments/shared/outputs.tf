@@ -14,13 +14,15 @@ output "ecr_repository_urls" {
   value = module.ecr.repository_urls
 }
 
-output "knowledge_base_id" {
-  value = module.bedrock.knowledge_base_id
-}
-
-output "data_source_id" {
-  value = module.bedrock.data_source_id
-}
+# module.bedrock deshabilitado en AWS Academy (bloqueado por SCP de
+# organización, ver main.tf). Outputs comentados junto con el módulo.
+# output "knowledge_base_id" {
+#   value = module.bedrock.knowledge_base_id
+# }
+#
+# output "data_source_id" {
+#   value = module.bedrock.data_source_id
+# }
 
 output "jenkins_instance_id" {
   value = module.jenkins.instance_id

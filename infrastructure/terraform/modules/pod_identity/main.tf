@@ -4,7 +4,10 @@
 # de la app).
 
 resource "aws_iam_role" "backend" {
-  name = "${var.cluster_name}-${var.namespace}-backend"
+  # AWS Academy Learner Lab exige el prefijo "student-" en el nombre de
+  # cualquier rol IAM nuevo, además del permissions boundary.
+  name                 = "student-${var.cluster_name}-${var.namespace}-backend"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
