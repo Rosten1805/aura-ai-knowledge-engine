@@ -36,3 +36,32 @@ export interface ChatResponse {
   sources: Source[]
   has_sufficient_evidence: boolean
 }
+
+export interface DifferencePoint {
+  topic: string
+  details: string
+}
+
+export interface CompareResponse {
+  document_ids: string[]
+  summary: string
+  similarities: string[]
+  differences: DifferencePoint[]
+  sources: Source[]
+  has_sufficient_evidence: boolean
+}
+
+export interface SubFinding {
+  sub_question: string
+  answer: string
+  sources: Source[]
+  has_sufficient_evidence: boolean
+}
+
+export interface ResearchResponse {
+  question: string
+  sub_questions: string[]
+  findings: SubFinding[]
+  report: string
+  has_sufficient_evidence: boolean
+}

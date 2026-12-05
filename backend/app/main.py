@@ -3,7 +3,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import chat, documents, health
+from app.api import chat, compare, documents, health, research
 from app.config import get_settings
 from app.metrics import PrometheusMiddleware, metrics_response
 
@@ -40,6 +40,8 @@ app.add_exception_handler(BotoCoreError, _aws_error_handler)
 app.include_router(health.router)
 app.include_router(documents.router)
 app.include_router(chat.router)
+app.include_router(compare.router)
+app.include_router(research.router)
 
 
 @app.get("/metrics", tags=["health"])

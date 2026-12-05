@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react"
 import "./App.css"
 import { deleteDocument, listDocuments } from "./api/client"
 import { ChatPanel } from "./components/ChatPanel"
+import { ComparePanel } from "./components/ComparePanel"
 import { DocumentList } from "./components/DocumentList"
 import { DocumentUploader } from "./components/DocumentUploader"
+import { ResearchPanel } from "./components/ResearchPanel"
 import type { DocumentMetadata } from "./types"
 
 const POLL_INTERVAL_MS = 4000
@@ -60,6 +62,8 @@ function App() {
         onToggleSelected={handleToggleSelected}
       />
       <ChatPanel selectedDocumentIds={selectedIds} />
+      <ResearchPanel selectedDocumentIds={selectedIds} />
+      <ComparePanel documents={documents} />
     </main>
   )
 }

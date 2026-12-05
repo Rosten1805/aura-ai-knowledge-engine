@@ -1,9 +1,12 @@
 from functools import lru_cache
 
 import boto3
+from langchain_aws import ChatBedrockConverse
 
 from app.config import get_settings
+from app.services.compare import DocumentCompareEngine, LangChainDocumentCompareEngine
 from app.services.rag import BedrockRAGEngine, RAGEngine
+from app.services.research import DeepResearchEngine, LangChainDeepResearchEngine
 from app.services.storage import DocumentStore, S3DocumentStore
 
 
@@ -34,6 +37,24 @@ def get_bedrock_runtime_client():
     return boto3.client("bedrock-agent-runtime", region_name=get_settings().aws_region)
 
 
+@lru_cache
+def get_bedrock_model_client():
+    # Servicio "bedrock-runtime" (Converse API), distinto del anterior
+    # ("bedrock-agent-runtime", usado por el Knowledge Base). Lo necesitan
+    # Document Compare y Deep Research para la síntesis vía LangChain,
+    # no Smart Chat (que usa retrieve_and_generate del propio Knowledge Base).
+    return boto3.client("bedrock-runtime", region_name=get_settings().aws_region)
+
+
+@lru_cache
+def get_chat_model() -> ChatBedrockConverse:
+    return ChatBedrockConverse(
+        client=get_bedrock_model_client(),
+        model_id=get_settings().bedrock_model_arn,
+        temperature=0,
+    )
+
+
 def get_document_store() -> DocumentStore:
     settings = get_settings()
     return S3DocumentStore(
@@ -55,3 +76,11 @@ def get_rag_engine() -> RAGEngine:
         model_arn=settings.bedrock_model_arn,
         min_relevance_score=settings.rag_min_relevance_score,
     )
+
+
+def get_compare_engine() -> DocumentCompareEngine:
+    return LangChainDocumentCompareEngine(rag_engine=get_rag_engine(), chat_model=get_chat_model())
+
+
+def get_research_engine() -> DeepResearchEngine:
+    return LangChainDeepResearchEngine(rag_engine=get_rag_engine(), chat_model=get_chat_model())

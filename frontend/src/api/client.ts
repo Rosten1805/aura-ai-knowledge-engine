@@ -1,7 +1,9 @@
 import type {
   ChatResponse,
+  CompareResponse,
   DocumentMetadata,
   IngestResponse,
+  ResearchResponse,
   UploadURLResponse,
 } from "../types"
 
@@ -84,6 +86,25 @@ export function askChat(question: string, documentIds?: string[]): Promise<ChatR
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, document_ids: documentIds ?? null }),
   }).then((r) => asJson<ChatResponse>(r))
+}
+
+export function compareDocuments(documentIds: string[]): Promise<CompareResponse> {
+  return fetch(`${API_BASE}/compare`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document_ids: documentIds }),
+  }).then((r) => asJson<CompareResponse>(r))
+}
+
+export function runDeepResearch(
+  question: string,
+  documentIds?: string[],
+): Promise<ResearchResponse> {
+  return fetch(`${API_BASE}/research`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, document_ids: documentIds ?? null }),
+  }).then((r) => asJson<ResearchResponse>(r))
 }
 
 export async function uploadAndIngest(file: File): Promise<DocumentMetadata> {

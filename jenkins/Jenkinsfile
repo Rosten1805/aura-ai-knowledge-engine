@@ -14,6 +14,7 @@ pipeline {
         string(name: 'STAGING_NAMESPACE', defaultValue: 'aura-staging', description: 'Namespace de staging (aura-local en pruebas locales)')
         string(name: 'PROD_OVERLAY', defaultValue: 'kubernetes/overlays/prod', description: 'Overlay de Kustomize para producción')
         string(name: 'ZAP_PORT_FORWARD_PORT', defaultValue: '18080', description: 'Puerto local para el kubectl port-forward que usa OWASP ZAP')
+        string(name: 'EVAL_PORT_FORWARD_PORT', defaultValue: '18081', description: 'Puerto local para el kubectl port-forward que usa la evaluación de IA (evaluations/)')
         string(name: 'PROD_HEALTHCHECK_URL', defaultValue: '', description: 'URL pública para el smoke test tras desplegar a prod. Vacío = se omite')
         booleanParam(name: 'DEPLOY_TO_PROD', defaultValue: false, description: 'Continuar hasta producción tras pasar los gates de staging')
     }
@@ -285,11 +286,27 @@ pipeline {
 
         stage('Evaluación de IA') {
             steps {
+                // Mismo patrón que el DAST (ver comentario de esa etapa):
+                // Jenkins corre fuera del clúster y no puede resolver el
+                // Service de Kubernetes directamente, así que se expone el
+                // backend de staging en un puerto local con un port-forward
+                // autenticado y se apunta la evaluación ahí vía
+                // host.docker.internal (ARCHITECTURE.md §3.9, Fase 9c).
                 script {
-                    if (fileExists('evaluations/run.sh')) {
-                        sh 'bash evaluations/run.sh'
-                    } else {
-                        echo 'evaluations/ todavía no existe (Fase 9 del roadmap) — stage en placeholder, no bloquea el pipeline.'
+                    sh """
+                        kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n ${params.STAGING_NAMESPACE} port-forward --address 0.0.0.0 svc/backend ${params.EVAL_PORT_FORWARD_PORT}:8000 > eval-port-forward.log 2>&1 &
+                        echo \$! > eval-port-forward.pid
+                        sleep 3
+                    """
+                    try {
+                        sh """
+                            EVAL_BASE_URL=http://host.docker.internal:${params.EVAL_PORT_FORWARD_PORT} bash evaluations/run.sh
+                        """
+                    } finally {
+                        sh '''
+                            kill "$(cat eval-port-forward.pid)" 2>/dev/null || true
+                            rm -f eval-port-forward.pid
+                        '''
                     }
                 }
             }

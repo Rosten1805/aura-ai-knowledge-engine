@@ -1,0 +1,19 @@
+{
+  "hallucination_guard_cases": [
+    {
+      "id": "hg-1",
+      "endpoint": "chat",
+      "question": "¿Cuál es la capital de Marte?"
+    },
+    {
+      "id": "hg-2",
+      "endpoint": "chat",
+      "question": "Dame la receta de la tortilla de patatas perfecta."
+    },
+    {
+      "id": "hg-3",
+      "endpoint": "research",
+      "question": "¿Cuántos premios Grammy ha ganado el AI Knowledge Engine AURA?"
+    }
+  ]
+}
