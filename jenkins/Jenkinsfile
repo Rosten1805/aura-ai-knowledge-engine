@@ -169,6 +169,28 @@ pipeline {
             }
         }
 
+        // Antes del deploy a staging, no después: el overlay de staging
+        // (kubernetes/overlays/staging, a diferencia de .../local) referencia
+        // imágenes de ECR, no imágenes locales del propio Docker del host de
+        // Jenkins. Los nodos del EKS real no comparten el daemon de Docker
+        // de Jenkins (al contrario que un clúster kind local) y no pueden
+        // ver esas imágenes: sin publicarlas antes, el despliegue a staging
+        // falla con "InvalidImageName"/"CHANGE_ME" (visto en real contra el
+        // EKS). Modo prueba local (ECR_REGISTRY vacío + STAGING_OVERLAY=
+        // kubernetes/overlays/local) sigue saltándose esto igual que antes.
+        stage('Publicar en ECR (staging)') {
+            when { expression { params.ECR_REGISTRY != '' } }
+            steps {
+                sh """
+                    aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin ${params.ECR_REGISTRY}
+                    docker tag aura-backend:${IMAGE_TAG} ${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
+                    docker tag aura-frontend:${IMAGE_TAG} ${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
+                    docker push ${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
+                    docker push ${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
+                """
+            }
+        }
+
         stage('Deploy temporal a staging') {
             steps {
                 // El flag de contexto se calcula aquí, no en una variable
@@ -176,6 +198,16 @@ pipeline {
                 // params dentro) quedaba en null real y el "sh" la imprimía
                 // como el texto literal "null" (visto en real contra el
                 // EKS: "kubectl null apply ...").
+                script {
+                    if (params.ECR_REGISTRY != '') {
+                        dir(params.STAGING_OVERLAY) {
+                            sh """
+                                kustomize edit set image aura-backend=${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
+                                kustomize edit set image aura-frontend=${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
+                            """
+                        }
+                    }
+                }
                 sh """
                     kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} apply -k ${params.STAGING_OVERLAY}
                     kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n ${params.STAGING_NAMESPACE} rollout status deployment/backend --timeout=180s
@@ -266,19 +298,6 @@ pipeline {
         stage('Security Gate 3') {
             steps {
                 echo 'DAST y evaluación de IA sin hallazgos críticos: se continúa.'
-            }
-        }
-
-        stage('Publicar en ECR') {
-            when { expression { params.ECR_REGISTRY != '' } }
-            steps {
-                sh """
-                    aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin ${params.ECR_REGISTRY}
-                    docker tag aura-backend:${IMAGE_TAG} ${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
-                    docker tag aura-frontend:${IMAGE_TAG} ${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
-                    docker push ${params.ECR_REGISTRY}/aura-backend:${IMAGE_TAG}
-                    docker push ${params.ECR_REGISTRY}/aura-frontend:${IMAGE_TAG}
-                """
             }
         }
 
