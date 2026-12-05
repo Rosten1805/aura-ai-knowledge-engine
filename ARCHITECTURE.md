@@ -291,6 +291,18 @@ El `terraform apply` real (bootstrap + `environments/shared`) se ejecutó contra
 
 Memoria de estas restricciones (para no tener que re-descubrirlas en una futura sesión): `project_aws_academy_boundary` en el sistema de memoria del proyecto.
 
+**Verificación real del pipeline de Jenkins contra el EKS (no solo contra `kind` local, ver §3.7).** Ejecutar el `Jenkinsfile` real contra la infraestructura real expuso varios problemas que la verificación local (clúster `kind` compartiendo el daemon de Docker del host) nunca podía detectar:
+
+- AL2023 monta `/tmp` como tmpfs al 50% de la RAM (957 MiB en una `t3.small` de 2 GB): por debajo del 1 GiB que exige el monitor de espacio de Jenkins, dejaba el nodo *offline* indefinidamente. Se desmonta el tmpfs y `/tmp` pasa a vivir en el disco raíz (`modules/jenkins/user_data.sh`).
+- El `python3` por defecto de AL2023 es 3.9; el backend exige `>=3.12`. Se instala Python 3.12 y se fija como `alternatives` por defecto.
+- El Lab de AWS Academy **bloquea el puerto 80 saliente** (solo 443 funciona): el `apt-get update` del `Dockerfile` del backend, que usa el mirror `http://deb.debian.org` por defecto, colgaba en timeout. Se fuerza `https://`.
+- El rol IAM de Jenkins necesita `eks:DescribeCluster` (para que `aws eks update-kubeconfig` resuelva el endpoint/CA) **además** del `aws_eks_access_entry` (RBAC dentro del clúster) — son dos permisos independientes, uno de IAM y otro de Kubernetes, y faltaba el primero.
+- El security group propio del clúster EKS solo se autoriza a sí mismo (regla por defecto nodo↔plano de control): con el acceso privado al endpoint activado, Jenkins resolvía la IP privada del endpoint pero la conexión se descartaba ahí, dejando `kubectl` colgado en timeout. Se añade una regla de ingreso explícita al SG del clúster desde el SG de Jenkins (puerto 443).
+- El overlay `kubernetes/overlays/staging` (a diferencia de `.../local`, pensado para `kind` compartiendo el daemon de Docker) referencia imágenes de ECR: sin publicarlas antes del despliegue, los pods quedaban en `InvalidImageName` con el placeholder `CHANGE_ME` sin sustituir. El `Jenkinsfile` solo hacía ese `docker push`/`kustomize edit set image` para producción, nunca para staging. Se adelanta la publicación en ECR a justo antes del deploy a staging.
+- Una variable `KCTX` precalculada en el bloque `environment {}` del `Jenkinsfile` (un ternario dependiente de `params`) quedaba en `null` real en tiempo de ejecución — Jenkins declarativo no evalúa bien expresiones con `params` ahí — y el paso `sh` la interpolaba como el texto literal `"null"` (`kubectl null apply ...`). Se elimina de `environment {}` y se calcula inline en cada paso `sh`.
+
+Con estos fixes, un build real (`aura-pipeline` #9) completó con `SUCCESS` de punta a punta: checkout, Semgrep, pip-audit, Gitleaks, Terraform validate, Checkov, build + push de imágenes a ECR, deploy real a `aura-staging` en el EKS, y OWASP ZAP contra el frontend real (0 `FAIL-NEW`, 9 `WARN-NEW`, 59 `PASS`). `Deploy a producción` y `Smoke tests` se omiten correctamente cuando `DEPLOY_TO_PROD=false`.
+
 ---
 
 ## 4. Stack tecnológico (confirmado)
@@ -447,7 +459,7 @@ El entorno **dev** vive en `docker-compose.yml` (local, sin AWS); **staging** y 
 | 4 | Frontend básico | Hecho — subida, listado/borrado y chat verificados en navegador contra S3 real (moto) |
 | 5 | Dockerización + Kubernetes local | Hecho — imágenes Docker, `docker-compose` y overlay `local` desplegados y probados en un clúster `kind` real (ver §3.7) |
 | 6 | Infraestructura AWS (Terraform) | **Hecho y desplegado de verdad** en una cuenta real de AWS Academy Learner Lab (VPC, EKS, node group, ECR, S3, Jenkins EC2, IAM, Pod Identity) — ver §3.8/§3.9. Bedrock/OpenSearch Serverless queda bloqueado por una SCP de la organización (fuera de nuestro control) y no está desplegado en esta cuenta |
-| 7 | Jenkins DevSecOps | Hecho y verificado localmente stage a stage (Semgrep, pip-audit, Gitleaks, Checkov, Trivy, OWASP ZAP) con salida real de cada herramienta, no solo revisión de código |
+| 7 | Jenkins DevSecOps | **Hecho y verificado de verdad** contra el Jenkins real (EC2) y el EKS real: pipeline completo ejecutado de punta a punta (checkout, Semgrep, pip-audit, Gitleaks, Terraform validate, Checkov, build+push a ECR, deploy a `aura-staging`, OWASP ZAP contra el frontend real) con `SUCCESS` — ver §3.9 |
 | 8 | Observabilidad | Pendiente |
 | 9 | Document Compare, Deep Research, AI Evaluation | Pendiente |
 | 10 | Entrega final | Pendiente |
