@@ -187,3 +187,27 @@ resource "aws_eks_access_policy_association" "jenkins" {
   # fallando con ResourceNotFoundException (visto al desplegar).
   depends_on = [aws_eks_access_entry.jenkins]
 }
+
+# Credenciales de admin de Grafana (namespace monitoring, Fase 8): generadas
+# por Terraform y guardadas en Secrets Manager en vez de en un fichero local
+# o escritas a mano, para que no dependan del scratchpad de una sesión y
+# puedan rotarse igual que cualquier otro secreto del proyecto.
+resource "random_password" "grafana_admin" {
+  length  = 24
+  special = false # evita caracteres que compliquen el Secret de Kubernetes o un env var
+}
+
+resource "aws_secretsmanager_secret" "grafana_admin" {
+  name        = "aura/monitoring/grafana-admin"
+  description = "Credenciales de admin de Grafana (namespace monitoring, clúster EKS aura)."
+  kms_key_id  = aws_kms_key.shared.arn
+  tags        = local.tags
+}
+
+resource "aws_secretsmanager_secret_version" "grafana_admin" {
+  secret_id = aws_secretsmanager_secret.grafana_admin.id
+  secret_string = jsonencode({
+    username = "admin"
+    password = random_password.grafana_admin.result
+  })
+}
