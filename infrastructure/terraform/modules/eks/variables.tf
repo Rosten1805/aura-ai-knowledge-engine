@@ -4,7 +4,7 @@ variable "cluster_name" {
 
 variable "kubernetes_version" {
   type    = string
-  default = "1.36"
+  default = "1.37"
 }
 
 variable "private_subnet_ids" {
