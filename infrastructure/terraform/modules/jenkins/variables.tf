@@ -21,6 +21,11 @@ variable "ecr_repository_arns" {
   type = list(string)
 }
 
+variable "eks_cluster_arn" {
+  description = "ARN del clúster EKS contra el que despliega el pipeline (eks:DescribeCluster, necesario para generar el kubeconfig con 'aws eks update-kubeconfig'; separado de los permisos RBAC dentro del clúster, que da el access entry)."
+  type        = string
+}
+
 variable "root_volume_size_gb" {
   type    = number
   default = 30

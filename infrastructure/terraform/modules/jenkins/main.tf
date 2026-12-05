@@ -70,6 +70,28 @@ resource "aws_iam_role_policy" "ecr_push" {
   })
 }
 
+resource "aws_iam_role_policy" "eks_describe" {
+  # Solo da acceso al plano de control de AWS para leer el endpoint/CA del
+  # clúster ("aws eks update-kubeconfig"), no RBAC dentro de Kubernetes
+  # (eso lo da el aws_eks_access_entry en el módulo eks). Sin este permiso
+  # "aws eks update-kubeconfig" falla con AccessDenied y kubectl, sin
+  # kubeconfig, cae al fallback histórico "localhost:8080" — que en esta
+  # instancia es el propio Jenkins (visto en real: el error de kubectl
+  # era la página HTML de login de Jenkins, no un error de EKS).
+  name = "eks-describe-cluster"
+  role = aws_iam_role.jenkins.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "DescribeCluster"
+      Effect   = "Allow"
+      Action   = ["eks:DescribeCluster"]
+      Resource = var.eks_cluster_arn
+    }]
+  })
+}
+
 resource "aws_iam_instance_profile" "jenkins" {
   name = "student-${var.name}-profile"
   role = aws_iam_role.jenkins.name

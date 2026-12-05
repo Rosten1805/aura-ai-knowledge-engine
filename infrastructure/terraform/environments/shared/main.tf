@@ -145,6 +145,7 @@ module "jenkins" {
   subnet_id                = module.network.private_subnet_ids[0]
   instance_type            = var.jenkins_instance_type
   ecr_repository_arns      = [for repo in module.ecr.repository_urls : "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${split("/", repo)[1]}"]
+  eks_cluster_arn          = module.eks.cluster_arn
   permissions_boundary_arn = var.permissions_boundary_arn
   tags                     = local.tags
 }
@@ -154,6 +155,21 @@ module "jenkins" {
 resource "aws_eks_access_entry" "jenkins" {
   cluster_name  = module.eks.cluster_name
   principal_arn = module.jenkins.role_arn
+}
+
+# El SG propio del clúster EKS solo se autoriza a sí mismo (regla por
+# defecto nodo<->plano de control): sin esto, Jenkins resuelve el
+# endpoint PRIVADO del clúster (tiene private access habilitado) pero la
+# conexión se descarta ahí y kubectl se queda colgado en timeout (visto
+# en real: "Connection timed out" contra el endpoint HTTPS del EKS).
+resource "aws_security_group_rule" "eks_from_jenkins" {
+  type                     = "ingress"
+  from_port                = 443
+  to_port                  = 443
+  protocol                 = "tcp"
+  security_group_id        = module.eks.cluster_security_group_id
+  source_security_group_id = module.jenkins.security_group_id
+  description              = "API del plano de control de EKS desde Jenkins"
 }
 
 resource "aws_eks_access_policy_association" "jenkins" {
