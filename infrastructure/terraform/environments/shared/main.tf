@@ -211,3 +211,58 @@ resource "aws_secretsmanager_secret_version" "grafana_admin" {
     password = random_password.grafana_admin.result
   })
 }
+
+# Credenciales de admin de Jenkins: la cuenta se creó a mano en el asistente
+# de instalación (Fase 7) y no quedaba guardada en ningún sitio gestionado.
+# Mismo patrón que Grafana: Terraform genera la contraseña y la guarda en
+# Secrets Manager; la cuenta real de Jenkins se actualiza para que coincida
+# (fuera de Terraform, vía un script de arranque de Jenkins — Jenkins no es
+# un recurso de AWS, no hay un "aws_jenkins_user" que gestionar aquí).
+resource "random_password" "jenkins_admin" {
+  length  = 24
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "jenkins_admin" {
+  name        = "aura/jenkins/admin"
+  description = "Credenciales de admin de Jenkins (instancia EC2, pipeline DevSecOps)."
+  kms_key_id  = aws_kms_key.shared.arn
+  tags        = local.tags
+}
+
+resource "aws_secretsmanager_secret_version" "jenkins_admin" {
+  secret_id = aws_secretsmanager_secret.jenkins_admin.id
+  secret_string = jsonencode({
+    username = "admin"
+    password = random_password.jenkins_admin.result
+  })
+}
+
+# Permite que el propio Jenkins lea su contraseña desde Secrets Manager
+# (para aplicarla a su cuenta de admin) sin que nadie tenga que pegarla a
+# mano en un comando — mismo patrón de mínimos privilegios que eks_describe.
+resource "aws_iam_role_policy" "jenkins_read_own_secret" {
+  name = "read-own-admin-secret"
+  role = module.jenkins.role_name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadJenkinsAdminSecret"
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = aws_secretsmanager_secret.jenkins_admin.arn
+      },
+      {
+        # El secreto está cifrado con la clave KMS compartida: sin esto,
+        # GetSecretValue falla con "Access to KMS is not allowed" aunque el
+        # permiso de Secrets Manager ya esté concedido (visto en real).
+        Sid      = "DecryptSharedKey"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = aws_kms_key.shared.arn
+      },
+    ]
+  })
+}
