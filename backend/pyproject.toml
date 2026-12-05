@@ -9,13 +9,18 @@ description = "AURA AI Knowledge Engine - backend (Smart Chat / RAG API)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1.0",
+    # fastapi<1.0 no fija un mínimo de starlette que ya incluya el parche de
+    # varios CVE (2026); se fija aquí explícitamente porque fastapi sigue
+    # funcionando con la 1.x de starlette aunque su propio metadata no lo
+    # declare (verificado con la suite de tests completa).
+    "starlette>=1.0.1,<2.0",
     "uvicorn[standard]>=0.32,<1.0",
     "pydantic>=2.9,<3.0",
     "pydantic-settings>=2.6,<3.0",
     "boto3>=1.35,<2.0",
     "prometheus-client>=0.21,<1.0",
-    "langchain-core>=0.3,<0.4",
-    "langchain-aws>=0.2,<0.3",
+    "langchain-core>=1.2.22,<2.0",
+    "langchain-aws>=1.2,<2.0",
 ]
 
 [project.optional-dependencies]
