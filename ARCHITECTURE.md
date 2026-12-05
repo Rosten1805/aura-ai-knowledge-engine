@@ -303,6 +303,8 @@ Memoria de estas restricciones (para no tener que re-descubrirlas en una futura 
 
 Con estos fixes, un build real (`aura-pipeline` #9) completó con `SUCCESS` de punta a punta: checkout, Semgrep, pip-audit, Gitleaks, Terraform validate, Checkov, build + push de imágenes a ECR, deploy real a `aura-staging` en el EKS, y OWASP ZAP contra el frontend real (0 `FAIL-NEW`, 9 `WARN-NEW`, 59 `PASS`). `Deploy a producción` y `Smoke tests` se omiten correctamente cuando `DEPLOY_TO_PROD=false`.
 
+**Actualización de versión de Kubernetes del clúster EKS (1.31 → 1.37).** La consola de AWS marcó la versión 1.31 (la de creación inicial del clúster) como fuera de soporte estándar. Se subió el clúster y su node group en seis saltos consecutivos (1.31→1.32→...→1.37), uno por `terraform apply`, verificando tras cada uno que el clúster y el node group quedaran `ACTIVE` en la nueva versión y los nodos `Ready` antes de continuar. 1.37 es, a fecha de esta subida, la versión más reciente con soporte estándar (`aws eks describe-cluster-versions`). Dos riesgos detectados y corregidos antes de aplicar ningún cambio de versión: el `aws_eks_node_group.default` no tenía fijado `version`, por lo que quedaría congelado en la versión de creación mientras el plano de control subía solo; y el `data "aws_ami" "al2023"` de la instancia de Jenkins usa `most_recent = true`, que habría forzado un reemplazo completo de esa instancia (ya configurada y en uso) en el primer `terraform plan` posterior a la publicación de una AMI más reciente de Amazon — sin relación alguna con el cambio de EKS que se quería aplicar. Se corrigen añadiendo `version = var.kubernetes_version` al node group y `lifecycle { ignore_changes = [ami] }` a la instancia de Jenkins.
+
 ---
 
 ## 4. Stack tecnológico (confirmado)
@@ -458,7 +460,7 @@ El entorno **dev** vive en `docker-compose.yml` (local, sin AWS); **staging** y 
 | 3 | Motor RAG: Bedrock, ingestión, embeddings, recuperación, generación, fuentes | Hecho (código); pendiente de probar contra una Knowledge Base real en AWS |
 | 4 | Frontend básico | Hecho — subida, listado/borrado y chat verificados en navegador contra S3 real (moto) |
 | 5 | Dockerización + Kubernetes local | Hecho — imágenes Docker, `docker-compose` y overlay `local` desplegados y probados en un clúster `kind` real (ver §3.7) |
-| 6 | Infraestructura AWS (Terraform) | **Hecho y desplegado de verdad** en una cuenta real de AWS Academy Learner Lab (VPC, EKS, node group, ECR, S3, Jenkins EC2, IAM, Pod Identity) — ver §3.8/§3.9. Bedrock/OpenSearch Serverless queda bloqueado por una SCP de la organización (fuera de nuestro control) y no está desplegado en esta cuenta |
+| 6 | Infraestructura AWS (Terraform) | **Hecho y desplegado de verdad** en una cuenta real de AWS Academy Learner Lab (VPC, EKS en la última versión con soporte estándar — 1.37 —, node group, ECR, S3, Jenkins EC2, IAM, Pod Identity) — ver §3.8/§3.9. Bedrock/OpenSearch Serverless queda bloqueado por una SCP de la organización (fuera de nuestro control) y no está desplegado en esta cuenta |
 | 7 | Jenkins DevSecOps | **Hecho y verificado de verdad** contra el Jenkins real (EC2) y el EKS real: pipeline completo ejecutado de punta a punta (checkout, Semgrep, pip-audit, Gitleaks, Terraform validate, Checkov, build+push a ECR, deploy a `aura-staging`, OWASP ZAP contra el frontend real) con `SUCCESS` — ver §3.9 |
 | 8 | Observabilidad | Pendiente |
 | 9 | Document Compare, Deep Research, AI Evaluation | Pendiente |
