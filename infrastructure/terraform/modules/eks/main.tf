@@ -130,6 +130,12 @@ resource "aws_eks_node_group" "default" {
   instance_types  = var.node_instance_types
   capacity_type   = var.node_capacity_type
 
+  # Sin esto, el grupo de nodos queda fijado para siempre a la versión
+  # de Kubernetes/AMI con la que se creó: una subida del plano de
+  # control (aws_eks_cluster.version) NO lo actualiza automáticamente,
+  # solo afecta a la creación inicial.
+  version = var.kubernetes_version
+
   scaling_config {
     desired_size = var.node_desired_size
     min_size     = var.node_min_size

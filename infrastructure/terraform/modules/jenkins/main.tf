@@ -137,4 +137,16 @@ resource "aws_instance" "jenkins" {
   user_data = file("${path.module}/user_data.sh")
 
   tags = merge(var.tags, { Name = var.name })
+
+  # El data source usa most_recent = true: sin esto, cualquier AMI de
+  # AL2023 nueva publicada por AWS después de crear la instancia fuerza
+  # su reemplazo completo en el siguiente terraform plan/apply, aunque el
+  # cambio real que se quisiera aplicar sea otro completamente distinto
+  # (visto en real: un cambio en el clúster EKS arrastró un reemplazo no
+  # solicitado de esta instancia). Una AMI más nueva se adopta a propósito
+  # recreando la instancia explícitamente (terraform apply -replace), no
+  # como efecto colateral de otro cambio.
+  lifecycle {
+    ignore_changes = [ami]
+  }
 }
