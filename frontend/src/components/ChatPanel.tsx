@@ -39,6 +39,7 @@ export function ChatPanel({ selectedDocumentIds }: Props) {
 
   return (
     <div className="chat-column">
+      <div className="chat-bg" aria-hidden="true" />
       <div className="chat-scroll">
         {!askedQuestion && !loading && (
           <div className="chat-empty">
