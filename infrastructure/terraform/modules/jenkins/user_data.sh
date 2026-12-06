@@ -50,7 +50,7 @@ dnf install -y nodejs
 curl -fsSL -o /tmp/terraform.zip https://releases.hashicorp.com/terraform/1.16.5/terraform_1.16.5_linux_amd64.zip
 unzip -o /tmp/terraform.zip -d /usr/local/bin && rm /tmp/terraform.zip
 
-curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.31.14/bin/linux/amd64/kubectl"
+curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl"
 chmod +x /usr/local/bin/kubectl
 
 # kustomize (standalone CLI; kubectl trae uno embebido pero el Jenkinsfile

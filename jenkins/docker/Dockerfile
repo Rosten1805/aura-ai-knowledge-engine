@@ -29,7 +29,7 @@ RUN curl -fsSL -o /tmp/terraform.zip https://releases.hashicorp.com/terraform/1.
     && unzip /tmp/terraform.zip -d /usr/local/bin && rm /tmp/terraform.zip
 
 # kubectl
-RUN curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.31.0/bin/linux/amd64/kubectl" \
+RUN curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" \
     && chmod +x /usr/local/bin/kubectl
 
 # kustomize (standalone CLI; kubectl trae uno embebido pero el Jenkinsfile
