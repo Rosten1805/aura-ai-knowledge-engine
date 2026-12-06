@@ -51,6 +51,36 @@ En local (Docker Compose/`kind`), el chat y la ingesta llaman a Bedrock real y f
 
 También hay manifests de Kubernetes (Kustomize) en `kubernetes/`, verificados en un clúster `kind` local — ver [ARCHITECTURE.md §3.7](ARCHITECTURE.md#37-dockerización-y-kubernetes-local--decisiones-y-lecciones-fase-5).
 
+## Operar contra el EKS real
+
+La infraestructura (Terraform en `infrastructure/terraform/environments/shared`) y el despliegue (`kubernetes/overlays/staging` y `.../prod`, aplicados por el pipeline de Jenkins) ya están desplegados de verdad en una cuenta de AWS Academy. Ni `aura-staging` ni `aura-prod` tienen Ingress/ALB público (ver [ARCHITECTURE.md §3.10](ARCHITECTURE.md#310-vista-as-built-lo-realmente-desplegado-fase-10)): todo el acceso es vía `kubectl port-forward`.
+
+```bash
+# Apuntar kubectl al clúster EKS real
+aws eks update-kubeconfig --region eu-west-1 --name aura
+
+# Ver el estado real de los pods/servicios desplegados
+kubectl -n aura-staging get pods,svc
+kubectl -n monitoring get pods,svc
+
+# Acceder a la app desplegada en staging
+kubectl -n aura-staging port-forward svc/frontend 8080:8080 &
+kubectl -n aura-staging port-forward svc/backend 8000:8000 &
+# frontend: http://localhost:8080   backend: http://localhost:8000/health
+
+# Acceder al dashboard de Grafana desplegado (credenciales en Secrets Manager,
+# secreto "aura/monitoring/grafana-admin" — ver ARCHITECTURE.md §3.9)
+kubectl -n monitoring port-forward svc/grafana 3000:3000 &
+# http://localhost:3000
+```
+
+Para desplegar/actualizar manualmente sin pasar por Jenkins (el pipeline real ya lo hace en su etapa de deploy):
+
+```bash
+cd kubernetes/overlays/staging
+kubectl apply -k .
+```
+
 ## Restricciones del proyecto
 
 - No se despliega ni destruye infraestructura en AWS sin aprobación explícita.
