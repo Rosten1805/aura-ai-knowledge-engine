@@ -331,6 +331,93 @@ Con estos cuatro fixes, el build real `aura-pipeline #14` completó con `SUCCESS
 
 **Actualización de versión de Kubernetes del clúster EKS (1.31 → 1.37).** La consola de AWS marcó la versión 1.31 (la de creación inicial del clúster) como fuera de soporte estándar. Se subió el clúster y su node group en seis saltos consecutivos (1.31→1.32→...→1.37), uno por `terraform apply`, verificando tras cada uno que el clúster y el node group quedaran `ACTIVE` en la nueva versión y los nodos `Ready` antes de continuar. 1.37 es, a fecha de esta subida, la versión más reciente con soporte estándar (`aws eks describe-cluster-versions`). Dos riesgos detectados y corregidos antes de aplicar ningún cambio de versión: el `aws_eks_node_group.default` no tenía fijado `version`, por lo que quedaría congelado en la versión de creación mientras el plano de control subía solo; y el `data "aws_ami" "al2023"` de la instancia de Jenkins usa `most_recent = true`, que habría forzado un reemplazo completo de esa instancia (ya configurada y en uso) en el primer `terraform plan` posterior a la publicación de una AMI más reciente de Amazon — sin relación alguna con el cambio de EKS que se quería aplicar. Se corrigen añadiendo `version = var.kubernetes_version` al node group y `lifecycle { ignore_changes = [ami] }` a la instancia de Jenkins.
 
+### 3.10 Vista as-built: lo realmente desplegado (Fase 10)
+
+El diagrama de §3.1 es la **propuesta original de la Fase 1** (ALB público, Bedrock Knowledge Base + S3 Vectors desplegados, namespace `aura-prod` accesible desde internet). Tras las Fases 6-9 contra una cuenta real de AWS Academy, varios de esos puntos no son lo que acabó desplegado de verdad — no por error, sino por las restricciones reales documentadas en §3.9 (SCP de organización, cuenta de laboratorio). Este diagrama separado documenta el estado **as-built** real, sin sustituir el original — el contraste entre ambos es en sí mismo parte del valor de portfolio del proyecto (plan vs. lo que realmente se pudo montar en un Lab de Academy):
+
+```mermaid
+flowchart TB
+    subgraph Local["Máquina del desarrollador"]
+        Dev[kubectl port-forward]
+    end
+
+    subgraph AWS["AWS Account - eu-west-1 (AWS Academy Learner Lab)"]
+        subgraph VPC["VPC 10.0.0.0/16"]
+            subgraph AZ_A["AZ a"]
+                PrivA[Subred privada A]
+                NatA[NAT Gateway A]
+            end
+            subgraph AZ_B["AZ b"]
+                PrivB[Subred privada B]
+                NatB[NAT Gateway B]
+            end
+            IGW[Internet Gateway]
+
+            subgraph EKS["Amazon EKS 1.37 (Kustomize, sin Helm)"]
+                subgraph NS_Staging["namespace aura-staging"]
+                    FeS[frontend]
+                    BeS[backend]
+                end
+                subgraph NS_Prod["namespace aura-prod (sin tráfico real)"]
+                    FeP[frontend]
+                    BeP[backend]
+                end
+                subgraph NS_Mon["namespace monitoring"]
+                    Prom[Prometheus + kube-state-metrics]
+                    Graf[Grafana]
+                end
+            end
+
+            EP_S3[VPC Endpoint: S3 Gateway]
+            EP_SM[VPC Endpoint: Secrets Manager]
+            EP_ECR[VPC Endpoint: ECR]
+        end
+
+        ECR[Amazon ECR]
+        S3Docs[(S3 - Documentos originales)]
+        SecretsMgr[Secrets Manager]
+        BedrockRuntime["Amazon Bedrock Runtime\n(Converse API - Nova Pro)\nDocument Compare / Deep Research"]
+        BedrockKB["Bedrock Knowledge Base\nNO DESPLEGADO - bloqueado por SCP\n(ver 3.9)"]
+        CW[CloudWatch Logs]
+        Jenkins["Jenkins en EC2 t3.small\n(Instance Profile, solo SSM, sin SSH)"]
+    end
+
+    Dev -. "port-forward (sin Ingress/ALB público)" .-> FeS
+    Dev -. "port-forward" .-> BeS
+    Dev -. "port-forward" .-> Graf
+
+    BeS -. EKS Pod Identity .-> BedrockRuntime
+    BeS -. EKS Pod Identity .-> S3Docs
+    BeS -. EKS Pod Identity .-> SecretsMgr
+    BeS -.->|intento bloqueado: 502 controlado| BedrockKB
+    BeS --> Prom
+    BeP -.->|sin tráfico: DEPLOY_TO_PROD=false| BedrockKB
+
+    PrivA --> NatA --> IGW
+    PrivB --> NatB --> IGW
+
+    EP_S3 -. tráfico privado .- S3Docs
+    EP_SM -. tráfico privado .- SecretsMgr
+    EP_ECR -. tráfico privado .- ECR
+
+    Jenkins -->|push imagen tras cada build| ECR
+    Jenkins -->|kustomize + kubectl apply, vía SSM| EKS
+    ECR --> NS_Staging
+    ECR --> NS_Prod
+```
+
+**Diferencias clave frente a la propuesta original (§3.1), todas verificadas contra infraestructura real:**
+
+| Punto | Propuesta original (§3.1) | As-built real |
+|---|---|---|
+| Acceso a `aura-staging`/`aura-prod` | ALB público + Internet Gateway | Sin Ingress ni ALB: únicamente `kubectl port-forward`, igual que para Grafana (ver §3.9) |
+| Bedrock Knowledge Base / S3 Vectors | Desplegado, alimentando Smart Chat | **No desplegado** — bloqueado por una SCP de organización sobre `aoss:CreateSecurityPolicy` (módulo `bedrock` comentado); cualquier llamada que lo necesite responde con un 502 controlado |
+| Bedrock para Document Compare/Deep Research | No contemplado (Fase 9 no existía aún) | `bedrock-runtime` (API Converse, `ChatBedrockConverse`) — servicio distinto del anterior, sin bloqueo, reutilizando el mismo rol de Pod Identity |
+| Namespace `aura-prod` | Etiquetado "(Público)" | Namespace existe (verificado en Fase 7) pero sin tráfico real ni exposición — `DEPLOY_TO_PROD` permanece en `false` por defecto |
+| Orquestación de despliegue | "kubectl / helm" | Exclusivamente **Kustomize** (`base` + `overlays/{local,staging,prod}`), nunca Helm |
+| Observabilidad | CloudWatch como servicio principal | Prometheus + Grafana reales en el namespace `monitoring` (Fase 8), CloudWatch como complementario |
+| VPC Endpoints (S3 Gateway, Secrets Manager, ECR) | Como se muestra | **Confirmado idéntico** contra el Terraform real (`modules/network/main.tf`) — única parte de §3.1 sin cambios |
+
 ---
 
 ## 4. Stack tecnológico (confirmado)
@@ -491,7 +578,7 @@ El entorno **dev** vive en `docker-compose.yml` (local, sin AWS); **staging** y 
 | 7 | Jenkins DevSecOps | **Hecho y verificado de verdad** contra el Jenkins real (EC2) y el EKS real: pipeline completo ejecutado de punta a punta (checkout, Semgrep, pip-audit, Gitleaks, Terraform validate, Checkov, build+push a ECR, deploy a `aura-staging`, OWASP ZAP contra el frontend real) con `SUCCESS` — ver §3.9 |
 | 8 | Observabilidad | **Hecho y desplegado de verdad** contra el EKS real: Prometheus + kube-state-metrics + Grafana en el namespace `monitoring`, scrapeando el backend real de `aura-staging` (métricas de negocio vía `/metrics`) y cAdvisor de los nodos — ver §3.9 |
 | 9 | Document Compare, Deep Research, AI Evaluation | **Hecho y verificado de verdad** con un build real (`aura-pipeline #14`, `SUCCESS` de punta a punta): `/api/v1/compare` y `/api/v1/research` orquestados con LangChain sobre el Smart Chat existente (sin cambios de IAM), y `evaluations/` enganchado de verdad al Security Gate 3 del pipeline — ver §3.9 |
-| 10 | Entrega final | Pendiente |
+| 10 | Entrega final | **Hecho** — diagrama as-built añadido (§3.10, contraste explícito con la propuesta original de §3.1), demo grabada contra el `aura-staging` real (`docs/demo.md`), y repaso de consistencia en README/ARCHITECTURE.md |
 
 No se avanzará de fase sin aprobación explícita del usuario, conforme a la restricción general del proyecto.
 
