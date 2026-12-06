@@ -48,9 +48,14 @@ def get_bedrock_model_client():
 
 @lru_cache
 def get_chat_model() -> ChatBedrockConverse:
+    # Al pasar un ARN completo como model_id (en vez de un model ID corto),
+    # ChatBedrockConverse exige el provider explícito — no lo infiere del
+    # ARN (visto en real: ValidationError "Model provider should be
+    # supplied when passing a model ARN as model_id").
     return ChatBedrockConverse(
         client=get_bedrock_model_client(),
         model_id=get_settings().bedrock_model_arn,
+        provider="amazon",
         temperature=0,
     )
 
