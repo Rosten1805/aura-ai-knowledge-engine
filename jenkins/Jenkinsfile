@@ -301,12 +301,14 @@ pipeline {
 
         stage('Evaluación de IA') {
             steps {
-                // Mismo patrón que el DAST (ver comentario de esa etapa):
-                // Jenkins corre fuera del clúster y no puede resolver el
-                // Service de Kubernetes directamente, así que se expone el
-                // backend de staging en un puerto local con un port-forward
-                // autenticado y se apunta la evaluación ahí vía
-                // host.docker.internal (ARCHITECTURE.md §3.9, Fase 9c).
+                // Mismo patrón de port-forward que el DAST (ver comentario de
+                // esa etapa) para alcanzar el Service de Kubernetes desde
+                // fuera del clúster. A diferencia de ZAP, evaluate.py corre
+                // directamente en el propio agente de Jenkins (`sh`, sin
+                // `docker run` de por medio), así que se apunta a localhost,
+                // no a host.docker.internal — ese nombre solo resuelve dentro
+                // de un contenedor con host-gateway, no en el host (visto en
+                // real: "Name or service not known" al usarlo aquí).
                 script {
                     sh """
                         kubectl ${params.KUBE_CONTEXT ? '--context=' + params.KUBE_CONTEXT : ''} -n ${params.STAGING_NAMESPACE} port-forward --address 0.0.0.0 svc/backend ${params.EVAL_PORT_FORWARD_PORT}:8000 > eval-port-forward.log 2>&1 &
@@ -315,7 +317,7 @@ pipeline {
                     """
                     try {
                         sh """
-                            EVAL_BASE_URL=http://host.docker.internal:${params.EVAL_PORT_FORWARD_PORT} bash evaluations/run.sh
+                            EVAL_BASE_URL=http://localhost:${params.EVAL_PORT_FORWARD_PORT} bash evaluations/run.sh
                         """
                     } finally {
                         sh '''
