@@ -133,9 +133,24 @@ pipeline {
                 //                    un bucket cifrado con KMS, solo SSE-S3 (limitación
                 //                    real de AWS, no una elección); mismo caso que arriba
                 //                    con el comentario inline.
+                //   CKV_AWS_339    - versión de Kubernetes del clúster EKS "no soportada":
+                //                    falso positivo de esta versión de Checkov (3.4.14),
+                //                    cuya lista de versiones soportadas está hardcodeada y
+                //                    llega solo hasta 1.35 (checkov/.../EKSPlatformVersion.py).
+                //                    El clúster está en 1.37, la versión real más reciente
+                //                    con soporte estándar de AWS, verificado con
+                //                    `aws eks describe-cluster-versions` (ARCHITECTURE.md §3.9).
+                //   CKV2_AWS_57    - rotación automática en los secretos de Secrets Manager
+                //                    (Grafana/Jenkins admin): requeriría una Lambda de
+                //                    rotación dedicada (coste y complejidad adicionales) para
+                //                    solo 2 credenciales de laboratorio que ya se rotan a mano
+                //                    de forma controlada (Terraform regenera la contraseña;
+                //                    Jenkins la aplica vía su propio script de arranque, ver
+                //                    ARCHITECTURE.md §3.9) — mismo tipo de trade-off aceptado
+                //                    que el resto de esta lista.
                 sh '''
                     checkov -d infrastructure/terraform --compact --quiet \
-                      --skip-check CKV_AWS_39,CKV_AWS_38,CKV_AWS_126,CKV_AWS_130,CKV2_AWS_62,CKV_AWS_144,CKV_AWS_338,CKV_AWS_145
+                      --skip-check CKV_AWS_39,CKV_AWS_38,CKV_AWS_126,CKV_AWS_130,CKV2_AWS_62,CKV_AWS_144,CKV_AWS_338,CKV_AWS_145,CKV_AWS_339,CKV2_AWS_57
                 '''
             }
         }
