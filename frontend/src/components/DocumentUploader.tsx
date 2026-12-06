@@ -41,19 +41,21 @@ export function DocumentUploader({ onUploaded }: Props) {
   }
 
   return (
-    <section className="card">
-      <h2>Subir documento</h2>
-      <p className="hint">Formatos aceptados: PDF, DOCX, TXT, MD.</p>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ALLOWED_EXTENSIONS.join(",")}
-        disabled={status === "uploading"}
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) void handleFileSelected(file)
-        }}
-      />
+    <section className="card uploader-card">
+      <label className="upload-button">
+        <input
+          ref={inputRef}
+          type="file"
+          accept={ALLOWED_EXTENSIONS.join(",")}
+          disabled={status === "uploading"}
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) void handleFileSelected(file)
+          }}
+        />
+        <span>{status === "uploading" ? "Subiendo…" : "+ Añadir documento"}</span>
+      </label>
+      <p className="hint">PDF, DOCX, TXT, MD</p>
       {status === "uploading" && <p className="status status-indexing">Subiendo e indexando…</p>}
       {status === "error" && error && <p className="status status-error">{error}</p>}
     </section>

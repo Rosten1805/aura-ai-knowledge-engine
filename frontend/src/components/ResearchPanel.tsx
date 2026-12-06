@@ -34,7 +34,6 @@ export function ResearchPanel({ selectedDocumentIds }: Props) {
 
   return (
     <section className="card">
-      <h2>Deep Research</h2>
       <p className="hint">
         Descompone tu pregunta en subpreguntas y sintetiza un informe a partir de varias
         consultas RAG encadenadas.
@@ -47,7 +46,7 @@ export function ResearchPanel({ selectedDocumentIds }: Props) {
           rows={3}
           disabled={loading}
         />
-        <button type="submit" disabled={loading || !question.trim()}>
+        <button type="submit" className="btn-primary" disabled={loading || !question.trim()}>
           {loading ? "Investigando…" : "Investigar"}
         </button>
       </form>

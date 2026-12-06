@@ -18,7 +18,6 @@ export function DocumentList({ documents, onDelete, selectedIds, onToggleSelecte
   if (documents.length === 0) {
     return (
       <section className="card">
-        <h2>Documentos</h2>
         <p className="hint">Todavía no has subido ningún documento.</p>
       </section>
     )
@@ -26,7 +25,6 @@ export function DocumentList({ documents, onDelete, selectedIds, onToggleSelecte
 
   return (
     <section className="card">
-      <h2>Documentos</h2>
       <p className="hint">
         Marca uno o varios para limitar el chat a esos documentos; si no marcas ninguno, se
         consulta toda la base de conocimiento.

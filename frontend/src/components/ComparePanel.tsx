@@ -35,7 +35,6 @@ export function ComparePanel({ documents }: Props) {
 
   return (
     <section className="card">
-      <h2>Document Compare</h2>
       <p className="hint">Marca entre 2 y 5 documentos indexados para comparar su contenido.</p>
 
       {indexedDocuments.length === 0 ? (
@@ -58,7 +57,11 @@ export function ComparePanel({ documents }: Props) {
         </ul>
       )}
 
-      <button onClick={handleCompare} disabled={loading || selectedIds.length < 2}>
+      <button
+        className="btn-primary"
+        onClick={handleCompare}
+        disabled={loading || selectedIds.length < 2}
+      >
         {loading ? "Comparando…" : "Comparar"}
       </button>
 
